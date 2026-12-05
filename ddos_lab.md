@@ -87,13 +87,58 @@ student PC before class.
 
 # Part A. Instructor: the target app (before class)
 
-**You need:** an Ubuntu 24.04 machine (a VM on the instructor laptop is fine) with internet. If
-Docker isn't installed:
+**You need:** an Ubuntu 24.04 machine with internet. A VM on the instructor laptop is fine; set it
+up like this.
+
+### A0. Set up the instructor VM
+
+**ISO:** `ubuntu-24.04.5-live-server-amd64.iso` (Ubuntu Server 24.04.5 LTS, 64-bit PC, 3.8 GB). On the
+instructor laptop it's already at `D:\__RivanVMs\CloudPlus\ubuntu-24.04.5-live-server-amd64.iso`.
+Elsewhere, download it from https://releases.ubuntu.com/24.04.5/ (the **live-server-amd64** file).
+Use the **Server** image, not Desktop, and not 26.04.
+
+**Create the VM:** VMware Workstation Pro → **File → New Virtual Machine → Typical** → the ISO → name
+`DDoS-Target` → disk **30 GB** → **Customize Hardware**:
+
+| Setting | Value |
+|---|---|
+| Memory | **4 GB** (2 GB minimum) |
+| Processors | **2** or more |
+| Network Adapter | **NAT** for step 8 way A (recommended), or **Bridged to the Wi-Fi adapter** for way B |
+
+**Install Ubuntu:**
+
+| Screen | Choose |
+|---|---|
+| Language / keyboard | English, English (US), *Continue without updating* |
+| Network | leave it on **DHCP** (the address comes from VMware NAT, or from the Wi-Fi with way B) |
+| Proxy / mirror | empty; wait for the mirror test to pass |
+| Storage | Use an entire disk, **untick** *Set up this disk as an LVM group* |
+| Profile | name `Rivan`, server `ddos-target`, user `rivan`, password `C1sc0123` |
+| Ubuntu Pro | Skip for now |
+| SSH | tick **Install OpenSSH server** |
+| Snaps | none (not *docker*) |
+
+**Reboot Now**, log in as `rivan`, and note the VM's address (`<vm-nat-ip>` below):
+
+```bash
+ip -br a            # ens33  UP  208.8.8.x/24 (on the instructor laptop's VMware NAT)  ← the VM's address
+ping -c 2 8.8.8.8   # internet
+```
+
+**Install Docker:**
 
 ```bash
 curl -fsSL https://get.docker.com | sudo sh
-sudo usermod -aG docker $USER      # then log out and back in
+sudo usermod -aG docker $USER
+exit                                 # log out and back in so "docker" works without sudo
+docker --version && docker compose version
 ```
+
+From here on you can work from SecureCRT: `ssh rivan@<vm-nat-ip>`.
+
+> Before you zip or copy this VM, untick **VM → Settings → CD/DVD → Connected** and **Connect at
+> power on**, so the copy doesn't look for the ISO on another PC.
 
 Steps 1 to 7 build the app; step 8 makes it reachable from the Wi-Fi; step 9 is the projector
 dashboard.

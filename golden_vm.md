@@ -170,10 +170,13 @@ docker compose ps                          # all running again
 ### B2. Power off and zip
 
 1. In the VM: `sudo poweroff`. **Not** *Suspend*.
-2. **Close VMware completely.**
-3. Zip the VM folder (`Rivan-Console`). **Leave out** the `Rivan-Console.vmx.lck` folder if it's
+2. **VM → Settings → CD/DVD (SATA)**: untick **Connected** and **Connect at power on**. Otherwise
+   every copy looks for `D:\__RivanVMs\CloudPlus\ubuntu-24.04.5-live-server-amd64.iso` on its own PC
+   and warns at power-on.
+3. **Close VMware completely.**
+4. Zip the VM folder (`Rivan-Console`). **Leave out** the `Rivan-Console.vmx.lck` folder if it's
    there. The `vmware*.log` and `mksSandbox*.log` files can be left out too.
-4. Name it, for example, `Rivan-Console-master.zip`.
+5. Name it, for example, `Rivan-Console-master.zip`.
 
 > Zipping while the VM is open, or with the `.lck` folder inside, gives *Cannot open the disk … or
 > one of the snapshot disks it depends on* on the other PCs.
