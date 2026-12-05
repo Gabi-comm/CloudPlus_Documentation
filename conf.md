@@ -18,9 +18,10 @@ The students mostly click through VMware and SecureCRT. They type only a few com
 |---|---|---|
 | VM name | `Rivan-Lab-m` | `Rivan-Lab-1` |
 | VM IP address | `10.m.1.50/24` | `10.1.1.50/24` |
-| Gateway | `10.m.1.4` | `10.1.1.4` |
+| Classroom gateway | `10.m.1.4` (the switch, [switch_setup.md](switch_setup.md)) | `10.1.1.4` |
 | DNS | `8.8.8.8, 1.1.1.1` | same |
-| VM network | Bridged to **Tunay na LAN** | same |
+| VM adapter 1 | **Bridged** to Tunay na LAN: `10.m.1.50`, classroom only | same |
+| VM adapter 2 | **NAT**: address from VMware (DHCP), internet through the PC's Wi-Fi | same |
 | Login | user **`rivan`**, password **`C1sc0123`** | same |
 | Host name | `rivan-m` | `rivan-1` |
 | Console | `http://10.m.1.50` | `http://10.1.1.50` |
@@ -29,17 +30,22 @@ The students mostly click through VMware and SecureCRT. They type only a few com
 **Time:** about 90 minutes. Ubuntu takes about 15 minutes to install, the scripts about 15 minutes, and the first console build 20 to 40 minutes, depending on the internet speed.
 
 ```
- Student PC (monitor m)                            Internet
- ┌──────────────────────────────────────────┐          ▲
- │ Windows                                  │          │
- │  ├ SecureCRT ──ssh──┐                     │          │
- │  ├ Browser ──http───┤                     │          │
- │  └ VMware Workstation                     │   router 10.m.1.4
- │      └ Rivan-Lab-m (Ubuntu 24.04) ◀───────┼── "Tunay na LAN" (bridged)
- │          10.m.1.50                        │
- │          Docker: Rivan Console            │
- └──────────────────────────────────────────┘
+ Student PC (monitor m)                                   Other PCs, instructor
+ ┌───────────────────────────────────────────────┐              ▲
+ │ Windows                                       │              │
+ │  ├ SecureCRT ──ssh──┐                          │      switch RIVAN-CORE
+ │  ├ Browser ──http───┤                          │      gateway 10.m.1.4
+ │  └ VMware Workstation                          │              │
+ │      └ Rivan-Lab-m (Ubuntu 24.04)              │              │
+ │          adapter 1  10.m.1.50 ◀────────────────┼── "Tunay na LAN" (Bridged)
+ │          adapter 2  DHCP ──── VMware NAT ── PC's Wi-Fi ──▶ Internet
+ │          Docker: Rivan Console                 │
+ └───────────────────────────────────────────────┘
 ```
+
+Two adapters, two jobs: **Bridged** puts the VM on the classroom LAN at `10.m.1.50` (other VMs,
+the instructor, phones); **NAT** gives it internet through its own PC's connection. The switch
+never carries internet traffic.
 
 ---
 
@@ -50,8 +56,10 @@ Do this once on every PC.
 - [ ] **VMware Workstation 17** (Pro or Player) and **SecureCRT** are installed.
 - [ ] **The Ubuntu Server ISO is in `Downloads`.** Use `ubuntu-24.04.5-live-server-amd64.iso` (about 4 GB). Copying it from a USB drive is much faster than 30 people downloading it.
 - [ ] **The PC's wired network adapter is named "Tunay na LAN".** Check it in *Control Panel → Network and Sharing Center → Change adapter settings*, and rename it there if needed.
-- [ ] **VMware bridges to "Tunay na LAN".** Open *Virtual Network Editor → Change Settings* (approve the admin prompt) and select **VMnet0**. Set **Bridged to** to the adapter named "Tunay na LAN", not *Automatic*, then **Apply → OK**. *Automatic* can pick Wi-Fi or a VPN adapter, and then `10.m.1.50` won't reach the router.
-- [ ] **The router answers on `10.m.1.4` for every monitor number.** From one PC, `ping 10.1.1.4` should reply.
+- [ ] **VMware bridges to "Tunay na LAN".** Open *Virtual Network Editor → Change Settings* (approve the admin prompt) and select **VMnet0**. Set **Bridged to** to the adapter named "Tunay na LAN" (on the instructor laptop it's called **TUNAY**, Intel I219-LM), not *Automatic*, then **Apply → OK**. *Automatic* can pick Wi-Fi or a VPN adapter, and then `10.m.1.50` won't reach the switch.
+- [ ] **The switch answers on `10.m.1.4` for every monitor number.** Set it up once with [switch_setup.md](switch_setup.md). From one PC, `ping 10.1.1.4` should reply.
+- [ ] **Every PC has internet of its own** (Wi-Fi). The VM's NAT adapter uses it.
+- [ ] **VMware NAT (VMnet8) works.** *Virtual Network Editor → VMnet8* is type **NAT** with **Use local DHCP service** ticked (the default). Don't change its subnet.
 - [ ] **The PC has enough capacity.** It needs 16 GB RAM (8 GB goes to the VM; 4 GB works but builds slowly) and 60 GB of free disk.
 - [ ] **Virtualization is on.** VT-x/AMD-V must be enabled in the BIOS.
 - [ ] **The scripts download.** From any PC, opening `https://raw.githubusercontent.com/Gabi-comm/Rivan-Management-Console/main/scripts/lab/rivan-install.sh` in a browser should show the script text.
@@ -92,11 +100,18 @@ Do this once on every PC.
 
 ![Processors](img/setup/09-hw-cpu.png)
 
-**1.8 Network Adapter:** choose **Bridged: Connected directly to the physical network**. Leave *Replicate physical network connection state* unticked.
+**1.8 Network Adapter (adapter 1, the classroom LAN):** choose **Bridged: Connected directly to the physical network**. Leave *Replicate physical network connection state* unticked.
 
 ![Network adapter: Bridged](img/setup/10-hw-network-bridged.png)
 
-> **Ask:** "Why bridged and not NAT?" With bridged, the VM is a real computer on the LAN with its own address, so the browser and SecureCRT reach it at `10.m.1.50`. With NAT it would hide behind the PC's address.
+**1.8b Add a second Network Adapter (adapter 2, the internet):** click **Add… → Network Adapter → Finish**. Select the new **Network Adapter 2** and choose **NAT: Used to share the host's IP address**. Tick **Connect at power on**.
+
+| Adapter | Type | Job |
+|---|---|---|
+| Network Adapter | **Bridged** | Classroom LAN: `10.m.1.50`, other VMs, the instructor, phones |
+| Network Adapter 2 | **NAT** | Internet, through this PC's Wi-Fi |
+
+> **Ask:** "Why two adapters?" Bridged makes the VM a real computer on the classroom LAN with its own address, so browsers, SecureCRT and other VMs reach it at `10.m.1.50`. But the classroom switch has no internet. NAT borrows the PC's own internet connection, hidden behind the PC's address. One adapter for each job.
 
 **1.9** Click **Close**, then **Finish**. Select the new VM and click **Power on this virtual machine**.
 
@@ -124,7 +139,14 @@ Click inside the VM window first.
 
 ![Keyboard](img/setup/13-install-keyboard.png)
 
-**2.4 Network.** `ens33` shows *autoconfiguration failed* because the classroom LAN has no DHCP. This is expected. Select **ens33 → Edit IPv4**.
+**2.4 Network.** The installer lists **two** adapters (the names can differ, for example `ens33` and `ens37`):
+
+| Adapter | Shows | Which one it is |
+|---|---|---|
+| first (e.g. `ens33`) | *autoconfiguration failed* | **Bridged**: the classroom LAN has no DHCP. Expected |
+| second (e.g. `ens37`) | `DHCPv4 192.168.x.x/24` or `208.8.8.x/24` | **NAT**: it already has internet. Leave it as it is |
+
+The screenshot below shows only `ens33`; yours shows both. Select the one with **autoconfiguration failed** → **Edit IPv4**.
 
 ![Network list](img/setup/14-install-network.png)
 
@@ -134,10 +156,14 @@ Click inside the VM window first.
 |---|---|---|
 | Subnet | `10.m.1.0/24` | `10.1.1.0/24` |
 | Address | `10.m.1.50` | `10.1.1.50` |
-| Gateway | `10.m.1.4` | `10.1.1.4` |
+| Gateway | **leave empty** | |
 | Name servers | `8.8.8.8,1.1.1.1` | same |
 
 Then choose **Save**.
+
+> **Leave Gateway empty.** The internet comes from the NAT adapter. A gateway here would send
+> internet traffic to the switch, which has none. The configure script (Part 7) adds the classroom
+> route to the switch later.
 
 ![IPv4 manual](img/setup/15-install-ipv4.png)
 
@@ -145,11 +171,11 @@ Then choose **Save**.
 >
 > ![Host bits set](img/setup/15b-install-ipv4-mistake.png)
 
-**2.6** `ens33` now shows **static 10.m.1.50/24**. Choose **Done**.
+**2.6** The Bridged adapter now shows **static 10.m.1.50/24**, and the NAT adapter still shows its DHCP address. Choose **Done**.
 
 ![Network done](img/setup/16-install-network-done.png)
 
-**2.7 Proxy:** leave it empty and choose **Done**. **Mirror:** wait until the mirror test passes, then choose **Done**. If the test fails, the VM has no internet: go back and check the gateway.
+**2.7 Proxy:** leave it empty and choose **Done**. **Mirror:** wait until the mirror test passes, then choose **Done**. If the test fails, the VM has no internet: the NAT adapter has no DHCP address (go back and check it), or the PC itself has no internet.
 
 ![Mirror](img/setup/17-install-mirror.png)
 
@@ -196,100 +222,37 @@ Then choose **Save**.
 
 ---
 
-## 3. Check the internet from the VM
+## 3. Check the network from the VM
 
 Run these in the **VMware console**, the black VM window:
 
 ```bash
-ip -br a              # ens33 must show 10.m.1.50/24
-ping -c 3 10.m.1.4    # the gateway (router)
-ping -c 3 8.8.8.8     # the internet, by IP address
+ip -br a              # two adapters: one with 10.m.1.50/24, one with a DHCP address (NAT)
+ip route              # "default via ..." must point at the NAT side, not 10.m.1.4
+ping -c 3 8.8.8.8     # the internet, through the NAT adapter
 ping -c 3 google.com  # DNS works too
+ping -c 3 10.m.1.4    # the classroom switch (the gateway for your PC's network)
 ```
 
 ![Internet check](img/setup/26-vm-internet-check.png)
 
-*(The screenshot shows the same commands in SecureCRT, after Part 4. The output is identical in the VMware console. If the VM has no network, SecureCRT can't connect at all, which is why we check here first.)*
+*(The screenshot shows the same kind of check in SecureCRT, after Part 4, with one adapter. Yours shows two adapters in `ip -br a`. If the VM has no network, SecureCRT can't connect at all, which is why we check here first.)*
+
+The route to the **other** PCs (`10.0.0.0/8` via the switch) is added by the configure script in
+Part 7. Until then, `ping 10.1.1.50` from PC 2 doesn't work yet. That's expected.
 
 | Result | Meaning | Fix |
 |---|---|---|
-| `ens33` has no `10.m.1.50` | The IP was typed wrong in the installer | `sudo nano /etc/netplan/50-cloud-init.yaml`, fix it, then `sudo netplan apply` |
-| Gateway doesn't reply | VMnet0 is bridged to the wrong adapter, or the cable is out | Instructor prep: VMnet0 → Tunay na LAN |
-| Gateway still doesn't reply, and `ping 10.m.1.4` from **Windows** fails too | The classroom router isn't there (not cabled, switched off, or removed) | Use VMware NAT for internet: [3.1](#31-no-classroom-router-internet-through-vmware-nat) |
+| Only one adapter in `ip -br a` | Adapter 2 (NAT) is missing | Shut down the VM, add it (Part 1.8b), power on |
+| No `10.m.1.50` on any adapter | The IP was typed wrong in the installer | `sudo nano /etc/netplan/50-cloud-init.yaml`, fix it, then `sudo netplan apply` |
+| `8.8.8.8` fails, and `ip route` shows `default via 10.m.1.4` | A gateway was typed on the Bridged adapter | Remove the `gateway4` / `routes: - to: default` lines for that adapter in `/etc/netplan/*.yaml`, `sudo netplan apply`. The configure script also fixes it |
+| `8.8.8.8` fails, no `default` route at all | The NAT adapter has no address | VM → Settings → Network Adapter 2: **NAT**, **Connected** ticked. Then `sudo netplan apply` |
 | `8.8.8.8` works but `google.com` doesn't | DNS is missing | Name servers `8.8.8.8,1.1.1.1` in netplan |
+| `10.m.1.4` doesn't reply | VMnet0 is bridged to the wrong adapter, the cable is out, or the switch isn't set up | Instructor prep: VMnet0 → Tunay na LAN; [switch_setup.md](switch_setup.md) |
 
-### 3.1 No classroom router? Internet through VMware NAT
-
-If `10.m.1.4` doesn't answer, the VM can still reach the internet through the PC's own connection (Wi-Fi or another LAN). VMware's **NAT** network (VMnet8) shares it. The VM keeps `10.m.1.50` and gets a **second** address on the NAT network.
-
-```
- VM ens33 ──┬── 10.m.1.50/24      lab address (kept)
-            └── <nat>.50/24       NAT address, default route → <nat>.2 → PC's Wi-Fi → internet
-```
-
-**1. Read the NAT network's numbers on Windows.** VMware → **Edit → Virtual Network Editor → VMnet8**: note the **Subnet IP**, then **NAT Settings…** and note the **Gateway IP** (almost always `.2`). Don't change them. Or, in PowerShell:
-
-```powershell
-ipconfig        # "VMware Network Adapter VMnet8": IPv4 Address is <nat>.1 (the PC's side)
-```
-
-The examples below use this classroom PC's VMnet8, `208.8.8.0/24` with gateway `208.8.8.2`. Use your own numbers.
-
-**2. Switch the VM to NAT.** **VM → Settings → Network Adapter → NAT**, tick **Connected** and **Connect at power on**, then **OK**. Closing the window with the X discards the change.
-
-**3. Rewrite netplan** on the VM console. Run the commands one line at a time: pasting a long block into the VMware console can add blank lines or cut commands short.
-
-```bash
-sudo nano /etc/netplan/60-rivan.yaml
-```
-
-```yaml
-network:
-  version: 2
-  ethernets:
-    ens33:
-      dhcp4: false
-      addresses: [10.m.1.50/24, 208.8.8.50/24]   # lab address + NAT address
-      routes:
-        - to: default
-          via: 208.8.8.2                         # VMnet8 NAT gateway, not 10.m.1.4
-      nameservers:
-        addresses: [208.8.8.2, 8.8.8.8]
-```
-
-Only **one** file in `/etc/netplan/` may configure `ens33`. Netplan merges every file, so a leftover file brings the old `10.m.1.4` route back:
-
-```bash
-ls /etc/netplan/                                                  # keep only 60-rivan.yaml
-sudo mv /etc/netplan/50-cloud-init.yaml /root/ 2>/dev/null        # if it exists
-sudo chmod 600 /etc/netplan/60-rivan.yaml
-sudo ip addr flush dev ens33        # drops old addresses; the SSH session freezes, use the VMware console
-sudo netplan apply
-```
-
-**4. Check it.**
-
-```bash
-ip -br a              # ens33: 10.m.1.50/24 208.8.8.50/24
-ping -c 3 208.8.8.2   # NAT gateway
-ping -c 3 8.8.8.8     # internet
-ping -c 3 google.com  # DNS
-```
-
-From now on, open the VM from Windows at **`http://208.8.8.50`** and SSH to `208.8.8.50`. Windows has no route to `10.m.1.50` while the VM is on NAT.
-
-| Symptom | Cause | Fix |
-|---|---|---|
-| Pings come **from `10.m.1.50`**, *Destination Host Unreachable* | The netplan change didn't apply, or an old file still sets `10.m.1.4` | `sudo cat /etc/netplan/*.yaml`, keep one file, `sudo ip addr flush dev ens33`, `sudo netplan apply` |
-| `cat: /etc/netplan/...: Permission denied` | The files are root-only | `sudo cat /etc/netplan/*.yaml` |
-| Pings come **from `208.8.8.50`**, *Destination Host Unreachable* | The VM's adapter isn't on VMnet8, or it's not connected | VM → Settings → Network Adapter: **NAT**, **Connected** ticked, **OK** |
-| Adapter is NAT and connected, `208.8.8.2` still doesn't answer | VMware's NAT switch is stuck | Restart the PC. Still broken: Virtual Network Editor → **Change Settings** → VMnet8 → untick *Connect a host virtual adapter* → **Apply**, tick it → **Apply**. **Never** click *Restore Defaults*: it deletes the custom VMnets. |
-| `rivan-configure.sh` was run again and NAT stopped working | The script rewrites `60-rivan.yaml` with gateway `10.m.1.4` | Redo step 3 |
-
-When the classroom router is back, switch the adapter to **Bridged** again and run `sudo bash rivan-configure.sh` to restore the normal `10.m.1.50` setup.
-
-> **Ask:** "Why ping the gateway first, then an IP, then a name?" Each test checks one more layer: the LAN, then routing to the internet, then DNS.
-
+> **Ask:** "Why check the internet and the switch separately?" They are different paths now:
+> internet goes out the NAT adapter through the PC's Wi-Fi; classroom traffic goes out the Bridged
+> adapter through the switch. One can work while the other is broken.
 ---
 
 ## 4. Connect with SecureCRT
@@ -395,7 +358,7 @@ The script:
 | Step | What it sets |
 |---|---|
 | Host name | `rivan-m` |
-| Static IP | `10.m.1.50/24`, gateway `10.m.1.4`, DNS `8.8.8.8 1.1.1.1` (netplan) |
+| Network (netplan) | **Bridged** adapter: `10.m.1.50/24`, route `10.0.0.0/8` via the switch `10.m.1.4`, DNS `8.8.8.8 1.1.1.1`. **NAT** adapter: DHCP, holds the default route (internet). It shows which adapter it picked before you answer `y` |
 | Firewall (ufw) | 22 SSH, 80 console, 8025 Mailpit, 9000 S3 API, 20000-20999 RDS, 21000-21099 EKS, 22000-23999 EC2, and 3000/5000/8080 for the [Grafana lab](grafana_lab.md) |
 | `~/rivan.env` | Every Rivan Console setting, with new random secrets, and this PC's IP as the address shown on the console pages |
 
@@ -479,7 +442,7 @@ On the student's PC, open **`http://10.m.1.50`** (for example `http://10.1.1.50`
 
 | # | Check | How |
 |---|---|---|
-| 1 | VM uses Bridged / Tunay na LAN, 8 GB, 40 GB | VM → Settings |
+| 1 | VM has adapter 1 Bridged (Tunay na LAN) and adapter 2 NAT, 8 GB, 40 GB | VM → Settings |
 | 2 | VM IP is `10.m.1.50`, with the student's own `m` | `ip -br a` |
 | 3 | Internet works | `ping -c 3 google.com` |
 | 4 | SecureCRT session works | prompt `rivan@rivan-m` |
@@ -491,7 +454,8 @@ On the student's PC, open **`http://10.m.1.50`** (for example `http://10.1.1.50`
 
 | Problem | Cause | Fix |
 |---|---|---|
-| Installer mirror test fails | No internet: wrong gateway, or VMnet0 bridged to the wrong adapter | Back to the network step, check `10.m.1.4`, check the Virtual Network Editor |
+| Installer mirror test fails | No internet: the NAT adapter is missing or has no DHCP address, a gateway was typed on the Bridged adapter, or the PC has no internet | Back to the network step: the NAT adapter must show a DHCP address and the Bridged one no gateway (Part 2.4–2.5). Check the PC's own Wi-Fi |
+| VM has internet but can't reach other PCs' VMs | The configure script hasn't run yet, or the switch isn't set up | Part 7 adds the route to the switch; [switch_setup.md](switch_setup.md) |
 | Two PCs fight over the same IP (pings drop) | Two students used the same `m` | Each PC uses its own monitor number |
 | SecureCRT: *Connection timed out* | VM is off, IP is wrong, or the PC is on another network | `ip -br a` on the VM console; `ping 10.m.1.50` from Windows |
 | SecureCRT: *host key changed* warning | The VM was rebuilt with the same IP | Accept the new key only if you know you rebuilt it |

@@ -1,20 +1,21 @@
 # Classroom switch setup (Catalyst 3560, RIVAN-CORE)
 
-The Catalyst 3560 is the gateway for the whole classroom LAN ("Tunay na LAN"). It answers on
-`10.m.1.4` for every PC `m` (1 to 12), routes between the PCs so every VM can reach every other
-VM, and sends internet traffic to the instructor laptop (`10.12.1.10`), which shares its Wi-Fi.
+The Catalyst 3560 is the gateway for the classroom LAN ("Tunay na LAN"). It answers on `10.m.1.4`
+for every PC `m` (1 to 12) and routes between the PCs, so every VM can reach every other VM, the
+instructor laptop, and the phones (through the laptop, see [classroom_network.md](classroom_network.md)).
+
+The switch carries **only the lab traffic**. Internet doesn't go through it: each VM has a second
+network adapter (VMware **NAT**) that gets internet from its own PC's Wi-Fi. See [conf.md](conf.md).
 
 Do this **once**, on the switch, from the instructor laptop. Students don't touch the switch.
 
 ```
- Internet ── Wi-Fi router 192.168.1.1
-                 │ (Wi-Fi)
-        Instructor laptop 192.168.1.5   (NAT: shares Wi-Fi with the LAN, Part 5)
-                 │ TUNAY 10.12.1.10
-        Catalyst 3560 RIVAN-CORE  = gateway 10.1.1.4 … 10.12.1.4
-          │      │            │
-        PC1    PC2   …      PC12
-      VM 10.1.1.50 … VM 10.12.1.50
+            Catalyst 3560 RIVAN-CORE  = gateway 10.1.1.4 … 10.12.1.4   (lab LAN only)
+          │          │            │                │
+   Instructor      PC1    …     PC12        (any port 1 to 12)
+   10.12.1.10
+                  VM adapter 1 (Bridged)  10.m.1.50   ── classroom LAN, via the switch
+                  VM adapter 2 (NAT)      DHCP        ── internet, via that PC's Wi-Fi
 ```
 
 | Item | Value |
@@ -22,7 +23,7 @@ Do this **once**, on the switch, from the instructor laptop. Students don't touc
 | Switch | Catalyst 3560 PoE-12, host name `RIVAN-CORE` |
 | Gateway for PC `m` | `10.m.1.4` (all on VLAN 1) |
 | PCs | 1 to 12 |
-| Internet next hop | `10.12.1.10` (instructor laptop) |
+| Internet | not through the switch: each VM's NAT adapter |
 | Passwords | enable `C1sc0123`, telnet `C1sc0123` |
 | Ports | FastEthernet 0/1 to 0/12, any PC in any port |
 
@@ -102,13 +103,7 @@ interface vlan 1
 exit
 ```
 
-### Block 3: internet through the instructor laptop
-
-```
-ip route 0.0.0.0 0.0.0.0 10.12.1.10
-```
-
-### Block 4: the 12 PC ports
+### Block 3: the 12 PC ports
 
 ```
 interface range fastEthernet 0/1 - 12
@@ -118,7 +113,7 @@ interface range fastEthernet 0/1 - 12
 exit
 ```
 
-### Block 5: console, remote login, save
+### Block 4: console, remote login, save
 
 ```
 line console 0
@@ -140,14 +135,18 @@ write memory
 | `ip routing` | Turns the switch into a router, so PC 1's network can reach PC 2's network |
 | `ip address 10.m.1.4 … secondary` | One gateway address per PC network, all on the same wire (VLAN 1) |
 | `no ip redirects` | Stops the switch telling PCs to "go direct" to another subnet, which they can't |
-| `ip route 0.0.0.0 0.0.0.0 10.12.1.10` | Anything not in the classroom (the internet) goes to the instructor laptop |
 | `spanning-tree portfast` | A PC's port comes up at once instead of waiting about 30 seconds |
 | `logging synchronous` | Switch messages don't cut through what you're typing |
 | `line vty 0 4` | Lets you log in later over the network: `telnet 10.12.1.4` |
 
+There is **no default route** on purpose: the switch only knows the classroom networks, and
+internet traffic never comes to it.
+
 ---
 
 ## 3. Check it on the switch
+
+Plug the instructor laptop's wired cable (TUNAY) into any port 1 to 12, then:
 
 ```
 show ip interface brief
@@ -159,12 +158,14 @@ ping 10.12.1.10
 |---|---|
 | `Vlan1 … up  up` | `interface vlan 1` → `no shutdown`. At least one port with a cable must be connected |
 | All 12 addresses (`10.1.1.4` to `10.12.1.4`) on Vlan1 | Re-paste Block 2 |
-| `ping 10.12.1.10` → `!!!!!` | The laptop's cable is unplugged or not in ports 1 to 12, or the laptop isn't `10.12.1.10` |
+| `ping 10.12.1.10` → `!!!!!` | The laptop's cable is unplugged or not in ports 1 to 12 |
 | `% Invalid input` on `interface range fastEthernet 0/1 - 12` | Your ports have other names: run `show ip interface brief` and use the names it lists |
 
 ---
 
-## 4. Check it from the instructor laptop
+## 4. Check it from the instructor laptop and the VMs
+
+On the laptop (PowerShell):
 
 ```powershell
 ping 10.12.1.4        # the switch, from the laptop's own network
@@ -172,36 +173,13 @@ ping 10.1.1.4         # another PC's gateway: proves routing works
 telnet 10.12.1.4      # optional: password C1sc0123
 ```
 
-All must reply. Then from any student VM (after [conf.md](conf.md)):
+From any student VM, after [conf.md](conf.md):
 
 ```bash
 ping -c 3 10.m.1.4        # its own gateway (the switch)
 ping -c 3 10.12.1.10      # the instructor laptop
 ping -c 3 10.1.1.50       # another PC's VM
-```
-
----
-
-## 5. Internet for the VMs (instructor laptop NAT)
-
-The switch has no internet link of its own. It sends internet traffic to the laptop
-(`10.12.1.10`), and the laptop must pass it out through Wi-Fi. On the laptop (Windows Server 2025),
-as Administrator:
-
-1. **Turn on NAT** in Routing and Remote Access: the Wi-Fi adapter (`WIFI`) is the public
-   (internet) side, `TUNAY` is the private (classroom) side.
-2. **Remove the default gateway from TUNAY**, but keep the `10.0.0.0/8` route to the switch.
-   With both pointing at each other, a Wi-Fi outage would bounce internet traffic back and forth
-   between the laptop and the switch.
-
-Keep TUNAY's IP (`10.12.1.10`) and DNS (`127.0.0.1`) as they are. See
-[classroom_network.md](classroom_network.md) for the laptop's network.
-
-Check from a student VM:
-
-```bash
-ping -c 3 8.8.8.8         # internet through switch → laptop → Wi-Fi
-ping -c 3 google.com      # DNS
+ping -c 3 8.8.8.8         # internet, through the VM's NAT adapter (not the switch)
 ```
 
 ---
@@ -227,7 +205,8 @@ again.
 | SecureCRT stays black | Wrong COM port, cable in the wrong port, or flow control on | Part 1 |
 | Laptop can't ping `10.12.1.4` | Laptop cable not in ports 1 to 12, or Vlan1 down | `show ip interface brief` on the switch |
 | VM can ping its gateway but not other VMs | `ip routing` missing | `configure terminal` → `ip routing` → `end` → `write memory` |
-| VMs reach each other but not the internet | Laptop NAT not set up, or laptop cable unplugged | Part 5; `ping 10.12.1.10` from the switch |
-| A PC's port takes 30 seconds to work | PortFast missing | Re-paste Block 4 |
+| VM can't ping its gateway `10.m.1.4` | VM adapter 1 not bridged to TUNAY, or wrong `M` | VMnet0 → TUNAY ([classroom_network.md](classroom_network.md) Part 3); `ip -br a` on the VM |
+| VMs reach each other but not the internet | The VM's NAT adapter is missing or disconnected | [conf.md](conf.md) 1.8: add adapter 2 = NAT, Connected |
+| A PC's port takes 30 seconds to work | PortFast missing | Re-paste Block 3 |
 | Config is gone after a reboot | `write memory` wasn't run | Paste Part 2 again and finish with `write memory` |
 | `Password:` at `enable` and you don't know it | The switch was set up before | Ask whoever set it up, or do a password recovery |

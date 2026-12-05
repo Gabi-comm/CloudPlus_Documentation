@@ -19,7 +19,7 @@ Docker. For the phone part, phones must reach the VM — see [classroom_network.
 
 | Item | Value |
 |---|---|
-| VM address (`<vm-ip>` below) | `10.m.1.50` (Bridged), or `208.8.8.50` if the VM uses [VMware NAT](conf.md#31-no-classroom-router-internet-through-vmware-nat) |
+| VM address (`<vm-ip>` below) | `10.m.1.50` (the VM's Bridged adapter; its NAT adapter is only for internet) |
 | Project folder | `~/inventory-lab` |
 | Inventory UI (PC) | `http://<vm-ip>:5000` |
 | **Phone remote** | `http://<vm-ip>:8080` |
@@ -64,7 +64,7 @@ sudo ss -tlnp | grep -E ':(3000|5000|8080) '     # no output = all three ports a
 
 | Result | Fix |
 |---|---|
-| `ping` fails | Fix the network first: [conf.md Part 3](conf.md#3-check-the-internet-from-the-vm) |
+| `ping` fails | Fix the network first: [conf.md Part 3](conf.md#3-check-the-network-from-the-vm) |
 | `docker: command not found` | Run `sudo bash rivan-install.sh` again (conf.md Part 6) |
 | `permission denied ... docker.sock` | `exit` and reconnect, so the docker group applies |
 | A line for port 3000, 5000 or 8080 | Something already uses it. `docker ps` shows what. Stop it, or change the **left** port number in step 3 |
@@ -1162,9 +1162,9 @@ limit on, 429s rise and response time stays flat. Students can explain why.
 
 | Problem | Cause | Fix |
 |---|---|---|
-| `docker compose up` stops at *pull access denied* or *timeout* | No internet on the VM | `ping -c 3 google.com`; fix the network ([conf.md 3.1](conf.md#31-no-classroom-router-internet-through-vmware-nat)) |
+| `docker compose up` stops at *pull access denied* or *timeout* | No internet on the VM | `ping -c 3 google.com`; fix the VM's NAT adapter ([conf.md Part 3](conf.md#3-check-the-network-from-the-vm)) |
 | *port is already allocated* | Port 3000, 5000 or 8080 in use | `docker ps` to find it, or change the left port in `docker-compose.yml` |
-| Browser/phone can't open `:5000`/`:8080`/`:3000`, but `curl localhost` works on the VM | Wrong address, or the device can't reach the VM | Use the VM's own address (`ip -br a`). On NAT, open `208.8.8.50`. Phones: [classroom_network.md Part 5](classroom_network.md#5-phones-reaching-the-vms) |
+| Browser/phone can't open `:5000`/`:8080`/`:3000`, but `curl localhost` works on the VM | Wrong address, or the device can't reach the VM | Use the VM's `10.m.1.50` address (`ip -br a`), not its NAT address. Phones: [classroom_network.md Part 5](classroom_network.md#5-phones-reaching-the-vms) |
 | Phone page loads but buttons show *failed* | nginx can't reach the API | `docker compose logs phone`; check `proxy_pass http://api:5000` and that `api` is running |
 | `api` keeps restarting | A typo in `app.py` | `docker compose logs api` shows the Python error and line |
 | UI shows nothing, `/api/items` returns 500 | Tables missing: `init.sql` only runs on an empty volume | Fix `db/init.sql`, then `docker compose down -v && docker compose up -d` (deletes data) |

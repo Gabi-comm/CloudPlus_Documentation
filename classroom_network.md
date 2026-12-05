@@ -109,7 +109,7 @@ Get-Service vmnetbridge,VMnetDHCP,'VMware NAT Service' | Format-Table Name,Statu
 |---|---|
 | TUNAY and WIFI both **Up** | plug in the wired cable / reconnect Wi-Fi |
 | `8.8.8.8` replies, `github.com` resolves | check Wi-Fi; the scripts download from GitHub |
-| `10.12.1.4` replies | the classroom router/switch isn't connected — see [conf.md 3.1](conf.md#31-no-classroom-router-internet-through-vmware-nat) |
+| `10.12.1.4` replies | the switch isn't set up or the cable isn't in it: see [switch_setup.md](switch_setup.md). VMs still get internet from their NAT adapter |
 | vmnetbridge **Running** | restart VMware or the VMware services |
 
 > **Firewall note:** Windows Firewall is currently **off** on this laptop (all profiles). That's
