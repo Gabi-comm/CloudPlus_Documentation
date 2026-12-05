@@ -57,6 +57,19 @@ Do this once on every PC.
 - [ ] **The Ubuntu Server ISO is in `Downloads`.** Use `ubuntu-24.04.5-live-server-amd64.iso` (about 4 GB). Copying it from a USB drive is much faster than 30 people downloading it.
 - [ ] **The PC's wired network adapter is named "Tunay na LAN".** Check it in *Control Panel → Network and Sharing Center → Change adapter settings*, and rename it there if needed.
 - [ ] **VMware bridges to "Tunay na LAN".** Open *Virtual Network Editor → Change Settings* (approve the admin prompt) and select **VMnet0**. Set **Bridged to** to the adapter named "Tunay na LAN" (on the instructor laptop it's called **TUNAY**, Intel I219-LM), not *Automatic*, then **Apply → OK**. *Automatic* can pick Wi-Fi or a VPN adapter, and then `10.m.1.50` won't reach the switch.
+- [ ] **Optional: the PC's wired adapter has `10.m.1.10`.** Skip this to leave Windows untouched: the PC then opens its own VM at the VM's **NAT address** (`ip -br a` in the VM), as in [complete_setup.md](complete_setup.md). With it, the PC can also use `10.m.1.50`. **No gateway**: the PC's Wi-Fi stays its internet. In **PowerShell as Administrator**, change `$m` to the PC's number and paste:
+
+  ```powershell
+  $m = 1                          # this PC's monitor number
+  $nic = 'Tunay na LAN'           # the wired adapter's name
+  Set-NetIPInterface -InterfaceAlias $nic -Dhcp Disabled
+  Get-NetIPAddress -InterfaceAlias $nic -AddressFamily IPv4 -ErrorAction SilentlyContinue | Remove-NetIPAddress -Confirm:$false
+  New-NetIPAddress -InterfaceAlias $nic -IPAddress "10.$m.1.10" -PrefixLength 24
+  route -p add 10.0.0.0 mask 255.0.0.0 "10.$m.1.4"   # other PCs' VMs, through the switch
+  ```
+
+  Check: `ping 10.m.1.4` (the switch) replies, and Wi-Fi still has internet. Once the VM is built, `ping 10.m.1.50` replies too.
+  The instructor laptop is already set up this way (`10.12.1.10`), so it counts as **PC 12**.
 - [ ] **The switch answers on `10.m.1.4` for every monitor number.** Set it up once with [switch_setup.md](switch_setup.md). From one PC, `ping 10.1.1.4` should reply.
 - [ ] **Every PC has internet of its own** (Wi-Fi). The VM's NAT adapter uses it.
 - [ ] **VMware NAT (VMnet8) works.** *Virtual Network Editor → VMnet8* is type **NAT** with **Use local DHCP service** ticked (the default). Don't change its subnet.
