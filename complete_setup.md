@@ -8,44 +8,47 @@ guides say so you can follow it on its own. The other guides have more detail an
 **Rule for this setup:** you change only the **switch** and **VMware**. Windows network settings on
 the PCs (IP, gateway, DNS) are not touched.
 
+This guide is for the **student PCs**. The instructor laptop isn't on the LAN (Wi-Fi only); its
+steps are in [instructor_guide.md](instructor_guide.md).
+
 ---
 
 ## The plan
 
 ```
-                  Catalyst 3560 RIVAN-CORE (gateway 10.1.1.4 … 10.12.1.4, lab LAN only)
+        Catalyst 3560 RIVAN-CORE (gateway 10.1.1.4 … 10.12.1.4, lab LAN only, no internet)
             ┌──────────┬───────────────┬────────────────┐
-     Instructor laptop    PC 1    …     PC 11
-     = PC 12, 10.12.1.10
-       │                    │
-       │ Wi-Fi              │ Wi-Fi
-       ▼                    ▼
-    Internet             Internet
+           PC 1       PC 2     …      PC 12         (wired, ports 1 to 12)
+            │ Wi-Fi     │ Wi-Fi         │ Wi-Fi
+            └───────────┴───────┬───────┘
+                       classroom Wi-Fi  ── Internet
+                         │          │
+                    phones    instructor laptop (Wi-Fi only)
 
  Inside every PC, the Ubuntu VM has two network adapters:
-   adapter 1  Bridged → wired LAN → switch    10.m.1.50   other VMs, the instructor, phones (via laptop)
-   adapter 2  NAT     → the PC's Wi-Fi         DHCP        internet + the PC's own browser/SecureCRT
+   adapter 1  Bridged → wired LAN → switch   10.m.1.50   VM ↔ VM across the class (the switch)
+   adapter 2  NAT     → the PC's Wi-Fi        DHCP        internet, the PC's own browser/SecureCRT,
+                                                          and phones + instructor via port forwarding
 ```
 
 | Who / what | Address | Used for |
 |---|---|---|
-| Switch | `10.m.1.4` for every PC `m` (1 to 12) | Routes between the PCs. **No internet** |
-| VM adapter 1 (Bridged) | `10.m.1.50` | Other VMs, the instructor laptop, phones, the DDoS demo |
-| VM adapter 2 (NAT) | from VMware DHCP, e.g. `192.168.207.128` | Internet. Also how **its own PC** opens the VM |
-| Instructor laptop | `10.12.1.10` wired, `192.168.1.5` Wi-Fi | It is **PC 12**. Forwards phones to the VMs |
+| Switch | `10.m.1.4` for every PC `m` (1 to 12) | Routes between the PCs' VMs. **No internet** |
+| VM adapter 1 (Bridged) | `10.m.1.50` | Other VMs, the load test between VMs |
+| VM adapter 2 (NAT) | from VMware DHCP, e.g. `192.168.207.128` | Internet. How **its own PC** opens the VM |
+| Student PC's Wi-Fi | its own, e.g. `192.168.1.21` | Phones and the instructor open the VM here (`:8080`, `:3000`), Part 12 |
 | Login | user `rivan`, password `C1sc0123` | VM, switch (`enable` / telnet) |
 
 > **Why does the PC open its VM at the NAT address, not `10.m.1.50`?** The PC's own wired
 > adapter has no `10.m.1.x` address (we don't touch Windows), so it can't reach the bridge side.
-> VMware always lets a PC reach its own VMs on the NAT network. Other VMs and the instructor laptop
-> use `10.m.1.50`.
+> VMware always lets a PC reach its own VMs on the NAT network. Other VMs use `10.m.1.50`.
 
 **Order:**
 
 | Part | Who | Where | Time |
 |---|---|---|---|
 | 1. Switch | Instructor | console cable + SecureCRT | 15 min, once |
-| 2. Instructor laptop | Instructor | laptop | 10 min, once |
+| 2. Instructor laptop | Instructor | [instructor_guide.md](instructor_guide.md) | 10 min, once |
 | 3. Push the scripts | Instructor | GitHub | 2 min, once |
 | 4. VMware on each PC | Instructor or student | each PC | 5 min |
 | 5. Create the VM | Student | VMware | 5 min |
@@ -55,7 +58,7 @@ the PCs (IP, gateway, DNS) are not touched.
 | 9. Setup scripts | Student | SecureCRT | 20 min |
 | 10. Rivan Console | Student | SecureCRT + browser | 20–40 min |
 | 11. Check PC ↔ PC | Everyone | VMs | 5 min |
-| 12. Phones | Instructor | laptop | 5 min |
+| 12. Phones and instructor access | Student | VMware on each PC | 5 min |
 | 13. Grafana lab + DDoS demo | Students | VMs + phones | 75 min |
 
 ---
@@ -143,56 +146,34 @@ write memory
 
 ### 1.3 Cable everything
 
-Plug the instructor laptop's wired adapter (TUNAY) and every PC's wired adapter into ports 1 to 12,
-in any order.
+Plug every student PC's **wired** adapter into ports 1 to 12, in any order. The instructor laptop
+stays on Wi-Fi only (unplug the console cable when you're done).
 
 ### 1.4 Check
 
 On the switch:
 
 ```
-show ip interface brief        ! Vlan1  up  up
-ping 10.12.1.10                ! the instructor laptop: !!!!!
+show ip interface brief        ! Vlan1  up  up (needs at least one PC cabled)
+show running-config interface vlan 1     ! the 12 addresses 10.1.1.4 … 10.12.1.4
 ```
 
-On the instructor laptop (PowerShell):
-
-```powershell
-ping 10.12.1.4
-ping 10.1.1.4
-```
+The PCs themselves have no `10.m.1.x` address, so they can't ping the switch from Windows. The real
+check comes from the VMs in Part 7 (`ping 10.m.1.4`) and Part 11.
 
 | Problem | Fix |
 |---|---|
 | SecureCRT stays black | Wrong COM port, RJ45 not in CONSOLE, or flow control ticked |
 | `% Invalid input` on `interface range fastEthernet 0/1 - 12` | Run `show ip interface brief` and use the port names it shows |
 | Vlan1 is `down` | No cable is connected yet, or `no shutdown` missing under `interface vlan 1` |
-| Laptop can't ping `10.12.1.4` | Laptop cable not in ports 1 to 12 |
 
 ---
 
 ## Part 2. Instructor laptop (once)
 
-The laptop (`WINHACKER-82`) is already set up. **Don't change** its IP, gateway or DNS:
-
-| Setting | Value | |
-|---|---|---|
-| TUNAY (wired) | `10.12.1.10/24`, gateway `10.12.1.4` | keep |
-| TUNAY DNS | `127.0.0.1` | keep: the laptop runs its own DNS server |
-| Route | `10.0.0.0/8` via `10.12.1.4` (persistent) | keep: reaches every PC's VM |
-| Wi-Fi | `192.168.1.5`, DHCP | the laptop's internet |
-
-The only thing to do here is in VMware.
-
-**Pin the bridge to the wired adapter:** VMware → **Edit → Virtual Network Editor → Change Settings**
-(approve the admin prompt) → **VMnet0** → **Bridged to: Intel(R) Ethernet Connection (14) I219-LM**
-(TUNAY), not *Automatic* → **Apply → OK**.
-
-Check the whole laptop with the scan (read-only):
-
-```powershell
-powershell -ExecutionPolicy Bypass -File .\scan-network.ps1
-```
+The instructor laptop is on Wi-Fi only. Its steps (checking the Wi-Fi lets devices talk to each
+other, finding the students' VMs, the demo) are in **[instructor_guide.md](instructor_guide.md)**.
+Nothing on the student PCs depends on it.
 
 ---
 
@@ -391,7 +372,7 @@ docker compose ps
 The verification e-mail is in Mailpit at **`http://<nat-ip>:8025`**. If the sign-up page's Mailpit
 link points to `10.m.1.50:8025`, use `http://<nat-ip>:8025` instead: same inbox.
 
-Other PCs and the instructor laptop open the same console at `http://10.m.1.50`.
+Other PCs' VMs reach the same console at `http://10.m.1.50` over the switch.
 
 ---
 
@@ -400,15 +381,17 @@ Other PCs and the instructor laptop open the same console at `http://10.m.1.50`.
 From any VM (SecureCRT):
 
 ```bash
-ping -c 3 10.12.1.10       # the instructor laptop
+ping -c 3 10.m.1.4         # your own gateway (the switch)
 ping -c 3 10.1.1.50        # PC 1's VM (use any other PC number)
 curl -sI http://10.1.1.50 | head -1      # another PC's console answers: HTTP/1.1 200 or 307
 ```
 
-From the instructor laptop (PowerShell), check every VM at once:
+From the switch console, check every VM at once:
 
-```powershell
-foreach ($m in 1..12) { "10.$m.1.50 : " + (Test-Connection "10.$m.1.50" -Count 1 -Quiet) }
+```
+ping 10.1.1.50
+ping 10.2.1.50
+! … up to 10.12.1.50
 ```
 
 | Problem | Fix |
@@ -418,44 +401,40 @@ foreach ($m in 1..12) { "10.$m.1.50 : " + (Test-Connection "10.$m.1.50" -Count 1
 
 ---
 
-## Part 12. Phones (instructor laptop)
+## Part 12. Phones and instructor access (VMware port forwarding, each PC)
 
-Phones are on the Wi-Fi (`192.168.1.x`) and can't reach `10.m.1.50` directly. The instructor
-laptop is on both networks, so it forwards one port per PC. This adds port forwards only; the
-laptop's IP, gateway and DNS stay as they are.
+Phones and the instructor laptop are on the Wi-Fi, not the switch, so they can't reach
+`10.m.1.50`. Instead, each PC's **VMware NAT** forwards two ports from the PC's Wi-Fi address to its
+VM. This is a VMware setting only: Windows' IP, gateway and DNS stay as they are.
 
-**PowerShell as Administrator on the instructor laptop:**
+**1. Find the VM's NAT address** (Part 7): `ip -br a` in the VM, the one that is not `10.m.1.50`.
 
-```powershell
-# Phone page   : http://<laptop-wifi-ip>:80<mm>  -> PC m's VM port 8080
-# Grafana      : http://<laptop-wifi-ip>:30<mm>  -> PC m's VM port 3000
-Start-Service iphlpsvc
-foreach ($m in 1..12) {
-  $mm = '{0:D2}' -f $m
-  netsh interface portproxy add v4tov4 listenaddress=0.0.0.0 listenport="80$mm" connectaddress="10.$m.1.50" connectport=8080
-  netsh interface portproxy add v4tov4 listenaddress=0.0.0.0 listenport="30$mm" connectaddress="10.$m.1.50" connectport=3000
-}
-netsh interface portproxy show all
-```
+> VMware's port forwarding points at that exact address. If it ever changes (`ip -br a` shows a
+> new one), edit the two rules below to match.
 
-| PC | Phone page | Grafana |
+**2. Add the forwards** in VMware → **Edit → Virtual Network Editor → Change Settings** →
+select **VMnet8** → **NAT Settings…** → under **Port Forwarding** click **Add…** twice:
+
+| Host port | Type | Virtual machine IP address | Virtual machine port | Description |
+|---|---|---|---|---|
+| `8080` | TCP | `<nat-ip>` | `8080` | Phone remote |
+| `3000` | TCP | `<nat-ip>` | `3000` | Grafana |
+
+**OK → Apply → OK**.
+
+**3. Find the PC's Wi-Fi address** (Windows, PowerShell or cmd): `ipconfig` → *Wireless LAN adapter
+Wi-Fi* → **IPv4 Address**, e.g. `192.168.1.21`. Below it is called `<pc-wifi-ip>`. Write it on a
+sticky note on the monitor: phones type it.
+
+**4. Test from a phone** on the same Wi-Fi (after the Grafana lab is running, Part 13):
+`http://<pc-wifi-ip>:8080`.
+
+| Problem | Cause | Fix |
 |---|---|---|
-| 1 | `http://192.168.1.5:8001` | `http://192.168.1.5:3001` |
-| 2 | `http://192.168.1.5:8002` | `http://192.168.1.5:3002` |
-| … | … | … |
-| 12 | `http://192.168.1.5:8012` | `http://192.168.1.5:3012` |
-
-Use the laptop's current Wi-Fi address (`ipconfig` → Wi-Fi). Phones must be on the **same Wi-Fi as
-the laptop**. Windows Firewall on the laptop is off, so no rules are needed.
-
-Remove them after class:
-
-```powershell
-netsh interface portproxy reset
-```
-
-> Through the laptop, every phone's requests reach the VM from the laptop's address. That's why
-> the phone page asks for a **name**: Grafana's *Top callers* panel shows the names.
+| Works on the PC (`http://<nat-ip>:8080`), not from the phone | Windows Firewall on the PC blocks incoming 8080/3000 | Allow the two ports on that PC (a Windows change: ask the instructor) |
+| No PC works from any phone | The Wi-Fi blocks devices from talking to each other (client isolation) | Test with [instructor_guide.md](instructor_guide.md) Part 1. Use a Wi-Fi without isolation, e.g. a phone hotspot or your own router |
+| Worked before, stopped | The VM's NAT address changed | `ip -br a`, then fix the two rules |
+| Phone opens it, but everyone looks like one caller in Grafana | Normal: through VMware NAT every request comes from the same address | The phone remote's **name** box tells them apart |
 
 ---
 
@@ -471,11 +450,11 @@ docker compose up -d --build
 docker compose ps          # db healthy; api, phone, grafana running
 ```
 
-| Opens | From the student's PC | From other PCs / laptop | From phones |
+| Opens | From the student's PC | From other VMs | From phones and the instructor laptop |
 |---|---|---|---|
 | Inventory UI | `http://<nat-ip>:5000` | `http://10.m.1.50:5000` | — |
-| Phone remote | `http://<nat-ip>:8080` | `http://10.m.1.50:8080` | `http://192.168.1.5:80<mm>` |
-| Grafana (`admin` / `C1sc0123`) | `http://<nat-ip>:3000` | `http://10.m.1.50:3000` | `http://192.168.1.5:30<mm>` |
+| Phone remote | `http://<nat-ip>:8080` | `http://10.m.1.50:8080` | `http://<pc-wifi-ip>:8080` |
+| Grafana (`admin` / `C1sc0123`) | `http://<nat-ip>:3000` | `http://10.m.1.50:3000` | `http://<pc-wifi-ip>:3000` |
 
 **The demo:**
 
@@ -483,6 +462,7 @@ docker compose ps          # db healthy; api, phone, grafana running
 2. Phones open the phone remote, type a name, tap GET / POST / PUT / DELETE. Each tap shows on the
    dashboard within 5 seconds, by name.
 3. **Flood (protection off):** on the VM, `bash loadtest.sh http://localhost:8080/api/items 3000 60`.
+   Or from **another PC's VM** over the switch: `bash loadtest.sh http://10.m.1.50:8080/api/items 3000 60`.
    *Requests / sec* and *Response time* climb; *Rejected (429)* stays 0.
 4. **Defend:** in `phone/default.conf` remove the `#` before `limit_req`, then
    `docker compose restart phone` and run the flood again. *Rejected (429)* rises and response time
@@ -497,14 +477,14 @@ Only aim the load test at the lab VMs.
 | # | Check | How |
 |---|---|---|
 | 1 | Switch saved | `show running-config` has `RIVAN-CORE` and 12 addresses on Vlan1 |
-| 2 | Laptop reaches the switch | `ping 10.12.1.4` |
-| 3 | Script pushed | the raw GitHub URL contains `NAT_IF` |
-| 4 | Each VM: two adapters | `ip -br a`: `10.m.1.50` + a NAT address |
-| 5 | Each VM: internet | `ping -c 3 google.com` |
-| 6 | Each VM: other VMs | `ping -c 3 10.12.1.10` and another PC's `10.m.1.50` |
-| 7 | Console from own PC | `http://<nat-ip>` |
-| 8 | Console from the laptop | `http://10.m.1.50` |
-| 9 | Phones | `http://192.168.1.5:80<mm>` opens the phone remote |
+| 2 | Script pushed | the raw GitHub URL contains `NAT_IF` |
+| 3 | Each VM: two adapters | `ip -br a`: `10.m.1.50` + a NAT address |
+| 4 | Each VM: internet | `ping -c 3 google.com` |
+| 5 | Each VM: switch and other VMs | `ping -c 3 10.m.1.4` and another PC's `10.m.1.50` |
+| 6 | Console from own PC | `http://<nat-ip>` |
+| 7 | Port forwards | VMnet8 → NAT Settings shows 8080 and 3000 to `<nat-ip>` |
+| 8 | Phones | `http://<pc-wifi-ip>:8080` opens the phone remote |
+| 9 | Instructor sees every VM | [instructor_guide.md](instructor_guide.md): `find-lab-vms.ps1` lists all PCs |
 | 10 | Demo | flood raises the graphs; rate limit raises 429s |
 
 ## Troubleshooting
@@ -516,7 +496,7 @@ Only aim the load test at the lab VMs.
 | VM has internet, can't reach other VMs | Configure script not run, or wrong adapter picked | Part 9 (`LAN_IF` / `NAT_IF`) |
 | VM reaches other VMs, no internet | NAT adapter disconnected | VM → Settings → Network Adapter 2 → Connected |
 | PC's browser can't open `http://10.m.1.50` | Expected: the PC has no address on the wired LAN | Use `http://<nat-ip>` from the PC itself |
-| `<nat-ip>` changed | VMware DHCP gave a new address | `ip -br a` again |
-| Phone can't open `:80<mm>` | Phone on a different Wi-Fi, port forward missing, or the VM is off | Part 12; `netsh interface portproxy show all` |
+| `<nat-ip>` changed | VMware DHCP gave a new address | `ip -br a`; update the Part 12 port forwards |
+| Phone can't open `:8080` | Port forward missing, firewall on the PC, Wi-Fi isolation, or the lab isn't running | Part 12 |
 | Two PCs keep dropping | Same PC number used twice | Each PC its own `M` |
 | `permission denied ... docker.sock` | Didn't log out after the install script | `exit` and reconnect |
