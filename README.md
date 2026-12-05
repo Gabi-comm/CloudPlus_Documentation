@@ -7,9 +7,12 @@ Lab guides for the **Rivan Management Console** cloud course.
 | [conf.md](conf.md) | Instructor, in class | Build the lab server on each classroom PC: VMware VM → Ubuntu → internet check → SecureCRT → setup scripts → Docker → console at `http://10.m.1.50` |
 | [day1_cloudinfra.md](day1_cloudinfra.md) | Students, Day 1 | Build the cloud topology step by step (VPC, subnets, IGW, route tables, security groups, EC2, RDS, S3, peering), with a check after every step. Ends with a final project: an HTML website designed with Gemini, deployed on EC2 with admin and user roles, backed up to S3 |
 | [homesetup.md](homesetup.md) | Students, at home | The same setup on your own PC or laptop, with your home network's IP |
+| [grafana_lab.md](grafana_lab.md) | Students, after setup | Run PostgreSQL, Grafana and a Flask web UI in Docker on the VM. The UI adds (POST), lists (GET) and deletes (DELETE) items, and a Grafana dashboard shows every change within 5 seconds. Includes building a panel by hand |
 | [OVA_SHARING.md](OVA_SHARING.md) | Instructor | Export the finished VM as an OVA and share it |
 
-**Order:** `conf.md` (or `homesetup.md` at home) → `day1_cloudinfra.md`.
+**Order:** `conf.md` (or `homesetup.md` at home) → `day1_cloudinfra.md`. `grafana_lab.md` works any time after setup.
+
+No classroom router on the LAN? [conf.md 3.1](conf.md#31-no-classroom-router-internet-through-vmware-nat) gives the VM internet through VMware NAT while it keeps `10.m.1.50`.
 
 `m` in the guides is the PC's monitor number: PC 1 is `10.1.1.50`, PC 17 is `10.17.1.50`.
 

@@ -206,6 +206,7 @@ Everyone has to sign in again after this.
 | Both VMs keep dropping off the network | Same MAC or same IP. Redo steps 3 and 6b. |
 | `netplan apply` shows an error | YAML indentation: use spaces, not tabs, and keep the indentation shown above. |
 | VM pings the router but not `8.8.8.8` | Wrong gateway in netplan, or the LAN blocks internet. |
+| No router answers on this LAN at all | Give the VM internet through VMware NAT instead: [conf.md 3.1](conf.md#31-no-classroom-router-internet-through-vmware-nat). |
 | Browser can't open `http://<vm-ip>` but the VM pings | `sudo ufw allow 80/tcp`, then `docker compose ps` (nginx Up?). |
 | Page opens on the host PC only | Network Adapter is set to NAT or Host-only. Change it to Bridged. |
 | Sign-up email link opens the old IP | `MAIL_INBOX_URL` was set in `.env`. Empty it and run `docker compose up -d`. |

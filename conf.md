@@ -215,7 +215,78 @@ ping -c 3 google.com  # DNS works too
 |---|---|---|
 | `ens33` has no `10.m.1.50` | The IP was typed wrong in the installer | `sudo nano /etc/netplan/50-cloud-init.yaml`, fix it, then `sudo netplan apply` |
 | Gateway doesn't reply | VMnet0 is bridged to the wrong adapter, or the cable is out | Instructor prep: VMnet0 → Tunay na LAN |
+| Gateway still doesn't reply, and `ping 10.m.1.4` from **Windows** fails too | The classroom router isn't there (not cabled, switched off, or removed) | Use VMware NAT for internet: [3.1](#31-no-classroom-router-internet-through-vmware-nat) |
 | `8.8.8.8` works but `google.com` doesn't | DNS is missing | Name servers `8.8.8.8,1.1.1.1` in netplan |
+
+### 3.1 No classroom router? Internet through VMware NAT
+
+If `10.m.1.4` doesn't answer, the VM can still reach the internet through the PC's own connection (Wi-Fi or another LAN). VMware's **NAT** network (VMnet8) shares it. The VM keeps `10.m.1.50` and gets a **second** address on the NAT network.
+
+```
+ VM ens33 ──┬── 10.m.1.50/24      lab address (kept)
+            └── <nat>.50/24       NAT address, default route → <nat>.2 → PC's Wi-Fi → internet
+```
+
+**1. Read the NAT network's numbers on Windows.** VMware → **Edit → Virtual Network Editor → VMnet8**: note the **Subnet IP**, then **NAT Settings…** and note the **Gateway IP** (almost always `.2`). Don't change them. Or, in PowerShell:
+
+```powershell
+ipconfig        # "VMware Network Adapter VMnet8": IPv4 Address is <nat>.1 (the PC's side)
+```
+
+The examples below use this classroom PC's VMnet8, `208.8.8.0/24` with gateway `208.8.8.2`. Use your own numbers.
+
+**2. Switch the VM to NAT.** **VM → Settings → Network Adapter → NAT**, tick **Connected** and **Connect at power on**, then **OK**. Closing the window with the X discards the change.
+
+**3. Rewrite netplan** on the VM console. Run the commands one line at a time: pasting a long block into the VMware console can add blank lines or cut commands short.
+
+```bash
+sudo nano /etc/netplan/60-rivan.yaml
+```
+
+```yaml
+network:
+  version: 2
+  ethernets:
+    ens33:
+      dhcp4: false
+      addresses: [10.m.1.50/24, 208.8.8.50/24]   # lab address + NAT address
+      routes:
+        - to: default
+          via: 208.8.8.2                         # VMnet8 NAT gateway, not 10.m.1.4
+      nameservers:
+        addresses: [208.8.8.2, 8.8.8.8]
+```
+
+Only **one** file in `/etc/netplan/` may configure `ens33`. Netplan merges every file, so a leftover file brings the old `10.m.1.4` route back:
+
+```bash
+ls /etc/netplan/                                                  # keep only 60-rivan.yaml
+sudo mv /etc/netplan/50-cloud-init.yaml /root/ 2>/dev/null        # if it exists
+sudo chmod 600 /etc/netplan/60-rivan.yaml
+sudo ip addr flush dev ens33        # drops old addresses; the SSH session freezes, use the VMware console
+sudo netplan apply
+```
+
+**4. Check it.**
+
+```bash
+ip -br a              # ens33: 10.m.1.50/24 208.8.8.50/24
+ping -c 3 208.8.8.2   # NAT gateway
+ping -c 3 8.8.8.8     # internet
+ping -c 3 google.com  # DNS
+```
+
+From now on, open the VM from Windows at **`http://208.8.8.50`** and SSH to `208.8.8.50`. Windows has no route to `10.m.1.50` while the VM is on NAT.
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| Pings come **from `10.m.1.50`**, *Destination Host Unreachable* | The netplan change didn't apply, or an old file still sets `10.m.1.4` | `sudo cat /etc/netplan/*.yaml`, keep one file, `sudo ip addr flush dev ens33`, `sudo netplan apply` |
+| `cat: /etc/netplan/...: Permission denied` | The files are root-only | `sudo cat /etc/netplan/*.yaml` |
+| Pings come **from `208.8.8.50`**, *Destination Host Unreachable* | The VM's adapter isn't on VMnet8, or it's not connected | VM → Settings → Network Adapter: **NAT**, **Connected** ticked, **OK** |
+| Adapter is NAT and connected, `208.8.8.2` still doesn't answer | VMware's NAT switch is stuck | Restart the PC. Still broken: Virtual Network Editor → **Change Settings** → VMnet8 → untick *Connect a host virtual adapter* → **Apply**, tick it → **Apply**. **Never** click *Restore Defaults*: it deletes the custom VMnets. |
+| `rivan-configure.sh` was run again and NAT stopped working | The script rewrites `60-rivan.yaml` with gateway `10.m.1.4` | Redo step 3 |
+
+When the classroom router is back, switch the adapter to **Bridged** again and run `sudo bash rivan-configure.sh` to restore the normal `10.m.1.50` setup.
 
 > **Ask:** "Why ping the gateway first, then an IP, then a name?" Each test checks one more layer: the LAN, then routing to the internet, then DNS.
 
