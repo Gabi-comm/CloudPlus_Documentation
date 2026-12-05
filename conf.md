@@ -658,3 +658,37 @@ On another PC:
 4. Run `cd ~/Rivan-Management-Console && cp ~/rivan.env .env && docker compose up -d`.
 
 See [deploy/OVA_SHARING.md](OVA_SHARING.md) for the MAC address and machine-ID details.
+
+## Daily use: turning the VM off and on
+
+Everything is saved on the VM's disk: the network settings, the console's accounts, and everything
+students create (VPCs, EC2 instances, RDS databases, S3 buckets, files in the VM).
+
+**Turn it off:**
+
+```bash
+sudo poweroff
+```
+
+Then close VMware. Don't close VMware or shut down the PC while the VM is running, and don't use
+**Suspend**.
+
+**Turn it on:** power on the VM in VMware and wait about **1 minute**. Nothing to type: Docker
+starts at boot, and the console, the students' EC2 instances and RDS databases restart by themselves
+(their firewall rules are applied again). Then open the console as usual.
+
+**Quick check after power-on:**
+
+```bash
+ip -br a                                              # ens33 10.m.1.50, ens34 the NAT address
+cd ~/Rivan-Management-Console && docker compose ps    # nginx, web, … running
+```
+
+**If the console doesn't open** (only needed after `docker compose down` or a crash):
+
+```bash
+cd ~/Rivan-Management-Console
+docker compose up -d
+```
+
+> An open **RivanShell** session in the browser doesn't survive a reboot. Open a new one.
