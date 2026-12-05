@@ -1,10 +1,17 @@
-# Grafana lab: a live dashboard and a CRUD web UI
+# Grafana lab: a live dashboard, a phone remote, and a traffic (DDoS) demo
 
-Students build a small **inventory app** on their Rivan VM and watch it in **Grafana**. The web UI adds (POST), lists (GET) and removes (DELETE) items in a PostgreSQL table. Grafana reads the same table and refreshes every 5 seconds, so each click shows up on the dashboard.
+Students build a small **inventory app** on their Rivan VM and watch it in **Grafana**. A web UI
+and a **phone page** add (POST), list (GET), update (PUT) and remove (DELETE) items in a
+PostgreSQL table. The API writes one row to a `requests` table for **every** call, so Grafana
+shows not just the stock levels but the **live traffic**: requests per second, response time, and
+who is calling. At the end you generate a burst of traffic with a load-testing tool and watch the
+dashboard react — then turn on an nginx **rate limit** and watch it absorb the burst. That is the
+DDoS demo: see the flood, then defend against it, all on your own lab VM.
 
-Do this after [conf.md](conf.md) (or [homesetup.md](homesetup.md)): the VM must have internet and Docker.
+Do this after [conf.md](conf.md) (or [homesetup.md](homesetup.md)): the VM must have internet and
+Docker. For the phone part, phones must reach the VM — see [classroom_network.md](classroom_network.md).
 
-**Time:** about 60 minutes. Downloading the images takes 2 to 5 minutes; the rest is typing files.
+**Time:** about 75 minutes.
 
 ---
 
@@ -14,28 +21,33 @@ Do this after [conf.md](conf.md) (or [homesetup.md](homesetup.md)): the VM must 
 |---|---|
 | VM address (`<vm-ip>` below) | `10.m.1.50` (Bridged), or `208.8.8.50` if the VM uses [VMware NAT](conf.md#31-no-classroom-router-internet-through-vmware-nat) |
 | Project folder | `~/inventory-lab` |
-| Inventory UI | `http://<vm-ip>:5000` |
+| Inventory UI (PC) | `http://<vm-ip>:5000` |
+| **Phone remote** | `http://<vm-ip>:8080` |
 | Grafana | `http://<vm-ip>:3000`, user **`admin`**, password **`C1sc0123`** |
 | Database | PostgreSQL 16, database `inventory`, user `lab`, password `labpass` (only reachable inside Docker) |
 
 ```
- Windows browser                         Rivan VM (Docker, folder ~/inventory-lab)
- ┌──────────────────────┐               ┌───────────────────────────────────────────────┐
- │ http://<vm-ip>:5000  │── GET ───────▶│ api      Flask :5000 ──SELECT/INSERT/DELETE─┐ │
- │ (inventory UI)       │── POST ──────▶│                                             ▼ │
- │                      │── DELETE ────▶│                            db  PostgreSQL :5432│
- │ http://<vm-ip>:3000  │◀─ dashboard ──│ grafana  :3000 ──── SELECT every 5 s ───────┘ │
- │ (Grafana)            │               └───────────────────────────────────────────────┘
- └──────────────────────┘
+ PC browser  :5000 ───┐                 Rivan VM (Docker, ~/inventory-lab)
+ Phone       :8080 ───┤   GET/POST/     ┌──────────────────────────────────────────────┐
+                      ├── PUT/DELETE ──▶│ phone  nginx :8080 ─┐                          │
+                      │                 │                     ▼                          │
+                      │                 │ api  Flask :5000 ──INSERT/SELECT/UPDATE/DELETE─┐│
+ Grafana     :3000 ◀──┘                 │   │ every call ─────────────────────────────┐ ▼│
+ (dashboard, 5s)                        │   └──────────────▶ db  PostgreSQL :5432 ◀────┘  │
+                                        │ grafana :3000 ── SELECT items + requests, 5s ───┘
+                                        └──────────────────────────────────────────────┘
 ```
 
-| UI action | HTTP request | SQL it runs | What Grafana shows within 5 s |
+| UI / phone action | HTTP request | SQL it runs | Dashboard within 5 s |
 |---|---|---|---|
-| Open the page, **Refresh** | `GET /api/items` | `SELECT … FROM items` | nothing changes |
-| **Add** | `POST /api/items` | `INSERT INTO items …` | totals go up, new row in the table |
-| **Delete** | `DELETE /api/items/<id>` | `DELETE FROM items WHERE id = …` | totals go down, row disappears |
+| **Refresh** / GET | `GET /api/items` | `SELECT … FROM items` | a request row; traffic panels tick |
+| **Add** | `POST /api/items` | `INSERT INTO items …` | totals up, new row |
+| **Update** | `PUT /api/items/<id>` | `UPDATE items SET …` | quantity changes |
+| **Delete** | `DELETE /api/items/<id>` | `DELETE FROM items WHERE id=…` | totals down, row gone |
+| any of the above | — | `INSERT INTO requests …` | requests/sec and response-time panels move |
 
-> **Talk point:** the UI and Grafana never talk to each other. They share one database. That's how most monitoring works: the app writes data, the dashboard reads it.
+> **Talk point:** the app and Grafana never talk to each other. They share one database. The app
+> writes (stock *and* a log of every request); the dashboard reads. That's how most monitoring works.
 
 ---
 
@@ -47,7 +59,7 @@ In SecureCRT (or the VMware console):
 ping -c 3 google.com        # internet, needed to download the images
 docker --version
 docker compose version
-sudo ss -tlnp | grep -E ':(3000|5000) '     # no output = both ports are free
+sudo ss -tlnp | grep -E ':(3000|5000|8080) '     # no output = all three ports are free
 ```
 
 | Result | Fix |
@@ -55,37 +67,42 @@ sudo ss -tlnp | grep -E ':(3000|5000) '     # no output = both ports are free
 | `ping` fails | Fix the network first: [conf.md Part 3](conf.md#3-check-the-internet-from-the-vm) |
 | `docker: command not found` | Run `sudo bash rivan-install.sh` again (conf.md Part 6) |
 | `permission denied ... docker.sock` | `exit` and reconnect, so the docker group applies |
-| A line for port 3000 or 5000 | Something already uses it. `docker ps` shows what. Stop it, or change the **left** port number in step 3 (for example `"3001:3000"`) |
+| A line for port 3000, 5000 or 8080 | Something already uses it. `docker ps` shows what. Stop it, or change the **left** port number in step 3 |
 
 ## 2. Create the project folder
 
 ```bash
-mkdir -p ~/inventory-lab/{db,app/static,grafana/provisioning/datasources,grafana/provisioning/dashboards,grafana/dashboards}
+mkdir -p ~/inventory-lab/{db,app/static,phone/html,grafana/provisioning/datasources,grafana/provisioning/dashboards,grafana/dashboards}
 cd ~/inventory-lab
 ```
 
-At the end of step 5 the folder holds these files:
+At the end of step 6 the folder holds these files:
 
 ```
 inventory-lab/
-├── docker-compose.yml                              runs the three containers
-├── db/init.sql                                     creates the items table
+├── docker-compose.yml                              runs db, api, phone, grafana
+├── loadtest.sh                                     the traffic generator (step 9)
+├── db/init.sql                                     items + requests tables
 ├── app/
 │   ├── Dockerfile                                  builds the API image
 │   ├── requirements.txt                            Python packages
-│   ├── app.py                                      the GET / POST / DELETE API
-│   └── static/index.html                           the web UI
+│   ├── app.py                                      GET / POST / PUT / DELETE + request log
+│   └── static/index.html                           the PC web UI
+├── phone/
+│   ├── default.conf                                nginx :8080, forwards /api/ to the API
+│   └── html/index.html                             the phone remote
 └── grafana/
     ├── provisioning/datasources/postgres.yml       connects Grafana to the database
     ├── provisioning/dashboards/provider.yml        loads dashboards from a folder
-    └── dashboards/inventory.json                   the ready-made dashboard
+    └── dashboards/inventory.json                   stock + traffic dashboard
 ```
 
-Create every file the same way: `nano <path>`, paste the contents, then **Ctrl+O**, **Enter**, **Ctrl+X**. Run all `nano` commands from `~/inventory-lab`.
+Create every file with `nano <path>`, paste, then **Ctrl+O**, **Enter**, **Ctrl+X**. Run all `nano`
+commands from `~/inventory-lab`.
 
 ---
 
-## 3. The database and Grafana (Docker Compose)
+## 3. The database, Grafana and the stack (Docker Compose)
 
 ### 3.1 `docker-compose.yml`
 
@@ -121,6 +138,19 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+  # Phone page on port 8080. Serves the remote and forwards /api/ to the API,
+  # adding each phone's address so Grafana can tell the phones apart.
+  phone:
+    image: nginx:1.27-alpine
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./phone/default.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./phone/html:/usr/share/nginx/html:ro
+    depends_on:
+      - api
+    restart: unless-stopped
+
   grafana:
     image: grafana/grafana:11.3.0
     environment:
@@ -142,11 +172,14 @@ volumes:
   grafana-data:
 ```
 
-The database has no `ports:` line on purpose: only the `api` and `grafana` containers can reach it, by the name `db`.
+The database has no `ports:` line on purpose: only the `api` and `grafana` containers reach it, by
+the name `db`. The API's port 5000 is published so you can test it directly; the phone goes through
+nginx on 8080.
 
 ### 3.2 `db/init.sql`
 
-PostgreSQL runs this once, the first time the `dbdata` volume is empty.
+PostgreSQL runs this once, the first time the `dbdata` volume is empty. It creates **two** tables:
+`items` (the stock) and `requests` (one row per API call — the traffic the dashboard graphs).
 
 ```bash
 nano db/init.sql
@@ -161,6 +194,20 @@ CREATE TABLE IF NOT EXISTS items (
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+-- One row per API request. Grafana turns this into the traffic panels.
+CREATE TABLE IF NOT EXISTS requests (
+    id          BIGSERIAL   PRIMARY KEY,
+    ts          TIMESTAMPTZ NOT NULL DEFAULT now(),
+    method      TEXT        NOT NULL,
+    path        TEXT        NOT NULL,
+    status      INTEGER     NOT NULL,
+    client_ip   TEXT        NOT NULL,
+    client_name TEXT        NOT NULL DEFAULT '',
+    source      TEXT        NOT NULL,
+    duration_ms INTEGER     NOT NULL
+);
+CREATE INDEX IF NOT EXISTS requests_ts_idx ON requests (ts);
+
 INSERT INTO items (name, category, quantity) VALUES
     ('Catalyst 2960 switch', 'network', 4),
     ('ISR 4321 router',      'network', 2),
@@ -169,8 +216,6 @@ INSERT INTO items (name, category, quantity) VALUES
 ```
 
 ### 3.3 Grafana data source: `grafana/provisioning/datasources/postgres.yml`
-
-Grafana reads this at start-up and creates the **Inventory DB** data source, so nobody types connection details by hand.
 
 ```bash
 nano grafana/provisioning/datasources/postgres.yml
@@ -214,7 +259,9 @@ providers:
 
 ### 3.5 The dashboard: `grafana/dashboards/inventory.json`
 
-Four panels, refreshed every 5 seconds. Step 7 shows how to build one of these by hand.
+Nine panels, refreshed every 5 seconds. The top row are the numbers you watch during the DDoS demo
+(requests/sec, rejected 429s); the middle row is the live traffic; the bottom is the stock. Step 8
+shows how to build a panel by hand.
 
 ```bash
 nano grafana/dashboards/inventory.json
@@ -225,14 +272,14 @@ nano grafana/dashboards/inventory.json
   "uid": "lab-inventory",
   "title": "Lab Inventory",
   "refresh": "5s",
-  "time": { "from": "now-24h", "to": "now" },
+  "time": { "from": "now-15m", "to": "now" },
   "schemaVersion": 39,
   "panels": [
     {
       "id": 1,
       "type": "stat",
       "title": "Items",
-      "gridPos": { "x": 0, "y": 0, "w": 6, "h": 6 },
+      "gridPos": { "x": 0, "y": 0, "w": 6, "h": 5 },
       "datasource": { "type": "grafana-postgresql-datasource", "uid": "inventory-db" },
       "targets": [
         {
@@ -249,7 +296,7 @@ nano grafana/dashboards/inventory.json
       "id": 2,
       "type": "stat",
       "title": "Total quantity",
-      "gridPos": { "x": 6, "y": 0, "w": 6, "h": 6 },
+      "gridPos": { "x": 6, "y": 0, "w": 6, "h": 5 },
       "datasource": { "type": "grafana-postgresql-datasource", "uid": "inventory-db" },
       "targets": [
         {
@@ -264,9 +311,85 @@ nano grafana/dashboards/inventory.json
     },
     {
       "id": 3,
+      "type": "stat",
+      "title": "Requests / sec (last 1 min)",
+      "gridPos": { "x": 12, "y": 0, "w": 6, "h": 5 },
+      "fieldConfig": { "defaults": { "unit": "reqps", "thresholds": { "steps": [
+        { "color": "green", "value": null }, { "color": "orange", "value": 20 }, { "color": "red", "value": 50 }
+      ] } } },
+      "datasource": { "type": "grafana-postgresql-datasource", "uid": "inventory-db" },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "grafana-postgresql-datasource", "uid": "inventory-db" },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT count(*)::float / 60 AS rps FROM requests WHERE ts > now() - interval '1 minute'"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Rejected (429) last 1 min",
+      "gridPos": { "x": 18, "y": 0, "w": 6, "h": 5 },
+      "fieldConfig": { "defaults": { "thresholds": { "steps": [
+        { "color": "green", "value": null }, { "color": "red", "value": 1 }
+      ] } } },
+      "datasource": { "type": "grafana-postgresql-datasource", "uid": "inventory-db" },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "grafana-postgresql-datasource", "uid": "inventory-db" },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT count(*) AS rejected FROM requests WHERE status = 429 AND ts > now() - interval '1 minute'"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Requests per second by method",
+      "gridPos": { "x": 0, "y": 5, "w": 12, "h": 9 },
+      "fieldConfig": { "defaults": { "unit": "reqps", "custom": { "drawStyle": "line", "fillOpacity": 20, "stacking": { "mode": "normal" } } } },
+      "datasource": { "type": "grafana-postgresql-datasource", "uid": "inventory-db" },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "grafana-postgresql-datasource", "uid": "inventory-db" },
+          "editorMode": "code",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT date_trunc('second', ts) AS time, method AS metric, count(*) AS value FROM requests WHERE $__timeFilter(ts) GROUP BY 1, 2 ORDER BY 1"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Response time (ms, avg & p95 per 5s)",
+      "gridPos": { "x": 12, "y": 5, "w": 12, "h": 9 },
+      "fieldConfig": { "defaults": { "unit": "ms", "custom": { "drawStyle": "line", "fillOpacity": 10 } } },
+      "datasource": { "type": "grafana-postgresql-datasource", "uid": "inventory-db" },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "grafana-postgresql-datasource", "uid": "inventory-db" },
+          "editorMode": "code",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT to_timestamp(floor(extract(epoch from ts) / 5) * 5) AS time, 'avg' AS metric, avg(duration_ms) AS value FROM requests WHERE $__timeFilter(ts) GROUP BY 1 UNION ALL SELECT to_timestamp(floor(extract(epoch from ts) / 5) * 5) AS time, 'p95' AS metric, percentile_cont(0.95) WITHIN GROUP (ORDER BY duration_ms) AS value FROM requests WHERE $__timeFilter(ts) GROUP BY 1 ORDER BY 1"
+        }
+      ]
+    },
+    {
+      "id": 7,
       "type": "barchart",
       "title": "Quantity by category",
-      "gridPos": { "x": 12, "y": 0, "w": 12, "h": 9 },
+      "gridPos": { "x": 0, "y": 14, "w": 12, "h": 8 },
       "datasource": { "type": "grafana-postgresql-datasource", "uid": "inventory-db" },
       "targets": [
         {
@@ -280,27 +403,27 @@ nano grafana/dashboards/inventory.json
       ]
     },
     {
-      "id": 4,
-      "type": "timeseries",
-      "title": "Items added per minute",
-      "gridPos": { "x": 0, "y": 6, "w": 12, "h": 9 },
+      "id": 8,
+      "type": "table",
+      "title": "Top callers (last 5 min)",
+      "gridPos": { "x": 12, "y": 14, "w": 12, "h": 8 },
       "datasource": { "type": "grafana-postgresql-datasource", "uid": "inventory-db" },
       "targets": [
         {
           "refId": "A",
           "datasource": { "type": "grafana-postgresql-datasource", "uid": "inventory-db" },
           "editorMode": "code",
-          "format": "time_series",
+          "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT date_trunc('minute', created_at) AS time, count(*) AS added FROM items WHERE $__timeFilter(created_at) GROUP BY 1 ORDER BY 1"
+          "rawSql": "SELECT COALESCE(NULLIF(client_name, ''), client_ip) AS caller, count(*) AS requests, sum((status >= 400)::int) AS errors FROM requests WHERE ts > now() - interval '5 minutes' GROUP BY 1 ORDER BY requests DESC LIMIT 15"
         }
       ]
     },
     {
-      "id": 5,
+      "id": 9,
       "type": "table",
       "title": "All items",
-      "gridPos": { "x": 0, "y": 15, "w": 24, "h": 10 },
+      "gridPos": { "x": 0, "y": 22, "w": 24, "h": 9 },
       "datasource": { "type": "grafana-postgresql-datasource", "uid": "inventory-db" },
       "targets": [
         {
@@ -317,11 +440,12 @@ nano grafana/dashboards/inventory.json
 }
 ```
 
-> `$__timeFilter(created_at)` is a Grafana macro. Grafana replaces it with the time range picked at the top right of the dashboard, for example `created_at BETWEEN '…' AND '…'`.
+> `$__timeFilter(ts)` is a Grafana macro. Grafana replaces it with the time range picked at the top
+> right, for example `ts BETWEEN '…' AND '…'`.
 
 ---
 
-## 4. The API: GET, POST, DELETE (Flask)
+## 4. The API: GET, POST, PUT, DELETE + request log (Flask)
 
 ### 4.1 `app/requirements.txt`
 
@@ -332,9 +456,14 @@ nano app/requirements.txt
 ```text
 flask==3.0.3
 psycopg[binary]==3.2.3
+gunicorn==23.0.0
 ```
 
 ### 4.2 `app/Dockerfile`
+
+Gunicorn runs the app with several worker processes. That matters for the DDoS demo: with a fixed
+number of workers, a flood of requests queues up, and the queue is what you see as rising response
+time in Grafana.
 
 ```bash
 nano app/Dockerfile
@@ -347,10 +476,16 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY . .
 EXPOSE 5000
-CMD ["python", "app.py"]
+# 4 processes x 8 threads = up to 32 requests at once. More than that wait in line,
+# which is what makes a flood visible as rising response times in Grafana.
+CMD ["gunicorn", "--workers", "4", "--threads", "8", "--bind", "0.0.0.0:5000", "app:app"]
 ```
 
 ### 4.3 `app/app.py`
+
+Every `/api/` call is timed and written to the `requests` table by the `after_request` hook, so the
+dashboard sees all traffic — from the PC UI, the phones, and the load test. `PUT` updates one item;
+send only the fields you want to change.
 
 ```bash
 nano app/app.py
@@ -358,9 +493,10 @@ nano app/app.py
 
 ```python
 import os
+import time
 
 import psycopg
-from flask import Flask, jsonify, request, send_from_directory
+from flask import Flask, g, jsonify, request, send_from_directory
 from psycopg.rows import dict_row
 
 DATABASE_URL = os.environ["DATABASE_URL"]
@@ -368,8 +504,44 @@ app = Flask(__name__, static_folder="static")
 
 
 def db():
-    # One connection per request. Leaving the "with" block commits and closes it.
-    return psycopg.connect(DATABASE_URL, row_factory=dict_row)
+    # One connection per request, opened on first use and closed in close_db().
+    if "conn" not in g:
+        g.conn = psycopg.connect(DATABASE_URL, row_factory=dict_row, autocommit=True)
+    return g.conn
+
+
+@app.teardown_appcontext
+def close_db(_error):
+    conn = g.pop("conn", None)
+    if conn is not None:
+        conn.close()
+
+
+# ---- Request log: every /api/ call becomes one row in the requests table ----
+
+@app.before_request
+def start_timer():
+    g.start = time.perf_counter()
+
+
+@app.after_request
+def log_request(response):
+    if request.path.startswith("/api/"):
+        # Behind the phone page, nginx passes the caller's address in X-Real-IP.
+        client_ip = request.headers.get("X-Real-IP") or request.remote_addr or "?"
+        client_name = request.headers.get("X-Client-Name", "").strip()[:20]
+        source = request.headers.get("X-Source", "web")
+        duration_ms = int((time.perf_counter() - g.get("start", time.perf_counter())) * 1000)
+        try:
+            db().execute(
+                "INSERT INTO requests (method, path, status, client_ip, client_name, source, duration_ms) "
+                "VALUES (%s, %s, %s, %s, %s, %s, %s)",
+                (request.method, request.path, response.status_code,
+                 client_ip, client_name, source, duration_ms),
+            )
+        except psycopg.Error:
+            pass  # never fail a request just because logging failed
+    return response
 
 
 @app.get("/")
@@ -380,68 +552,97 @@ def index():
 # GET: list every item
 @app.get("/api/items")
 def list_items():
-    with db() as conn:
-        rows = conn.execute(
-            "SELECT id, name, category, quantity, "
-            "to_char(created_at, 'YYYY-MM-DD HH24:MI:SS') AS created_at "
-            "FROM items ORDER BY id DESC"
-        ).fetchall()
+    rows = db().execute(
+        "SELECT id, name, category, quantity, "
+        "to_char(created_at, 'YYYY-MM-DD HH24:MI:SS') AS created_at "
+        "FROM items ORDER BY id DESC"
+    ).fetchall()
     return jsonify(rows)
 
 
 # GET: one item
 @app.get("/api/items/<int:item_id>")
 def get_item(item_id):
-    with db() as conn:
-        row = conn.execute(
-            "SELECT id, name, category, quantity FROM items WHERE id = %s", (item_id,)
-        ).fetchone()
+    row = db().execute(
+        "SELECT id, name, category, quantity FROM items WHERE id = %s", (item_id,)
+    ).fetchone()
     if row is None:
         return jsonify(error="item not found"), 404
     return jsonify(row)
 
 
+def read_fields(data, partial):
+    """Check the JSON body. partial=True (PUT) lets any field be left out."""
+    fields = {}
+    if "name" in data or not partial:
+        fields["name"] = str(data.get("name", "")).strip()
+        if not fields["name"]:
+            return None, "name is required"
+    if "category" in data or not partial:
+        fields["category"] = str(data.get("category", "")).strip().lower()
+        if not fields["category"]:
+            return None, "category is required"
+    if "quantity" in data or not partial:
+        try:
+            fields["quantity"] = int(data.get("quantity", 0))
+        except (TypeError, ValueError):
+            return None, "quantity must be a whole number"
+        if fields["quantity"] < 0:
+            return None, "quantity must be 0 or more"
+    if not fields:
+        return None, "send at least one of name, category, quantity"
+    return fields, None
+
+
 # POST: add an item from JSON {"name": ..., "category": ..., "quantity": ...}
 @app.post("/api/items")
 def create_item():
-    data = request.get_json(silent=True) or {}
-    name = str(data.get("name", "")).strip()
-    category = str(data.get("category", "")).strip().lower()
-    try:
-        quantity = int(data.get("quantity", 0))
-    except (TypeError, ValueError):
-        return jsonify(error="quantity must be a whole number"), 400
-    if not name or not category or quantity < 0:
-        return jsonify(error="name and category are required, quantity must be 0 or more"), 400
-
-    with db() as conn:
-        row = conn.execute(
-            "INSERT INTO items (name, category, quantity) VALUES (%s, %s, %s) "
-            "RETURNING id, name, category, quantity",
-            (name, category, quantity),
-        ).fetchone()
+    fields, error = read_fields(request.get_json(silent=True) or {}, partial=False)
+    if error:
+        return jsonify(error=error), 400
+    row = db().execute(
+        "INSERT INTO items (name, category, quantity) VALUES (%s, %s, %s) "
+        "RETURNING id, name, category, quantity",
+        (fields["name"], fields["category"], fields["quantity"]),
+    ).fetchone()
     return jsonify(row), 201
+
+
+# PUT: update one item. Send only the fields to change, e.g. {"quantity": 7}
+@app.put("/api/items/<int:item_id>")
+def update_item(item_id):
+    fields, error = read_fields(request.get_json(silent=True) or {}, partial=True)
+    if error:
+        return jsonify(error=error), 400
+    row = db().execute(
+        "UPDATE items SET name = COALESCE(%s, name), category = COALESCE(%s, category), "
+        "quantity = COALESCE(%s, quantity) WHERE id = %s "
+        "RETURNING id, name, category, quantity",
+        (fields.get("name"), fields.get("category"), fields.get("quantity"), item_id),
+    ).fetchone()
+    if row is None:
+        return jsonify(error="item not found"), 404
+    return jsonify(row)
 
 
 # DELETE: remove one item by id
 @app.delete("/api/items/<int:item_id>")
 def delete_item(item_id):
-    with db() as conn:
-        deleted = conn.execute("DELETE FROM items WHERE id = %s", (item_id,)).rowcount
+    deleted = db().execute("DELETE FROM items WHERE id = %s", (item_id,)).rowcount
     if deleted == 0:
         return jsonify(error="item not found"), 404
     return "", 204
-
-
-if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=5000)
 ```
 
-> **Ask:** "Why `%s` and a tuple instead of putting the name straight into the SQL string?" The driver sends the values separately from the SQL, so a name like `x'); DROP TABLE items; --` is stored as text and never runs. That's how you stop SQL injection.
+> **Ask:** "Why `%s` and a tuple instead of putting the value into the SQL string?" The driver sends
+> the values apart from the SQL, so a name like `x'); DROP TABLE items; --` is stored as text and
+> never runs. That's how you stop SQL injection.
 
 ---
 
-## 5. The web UI: `app/static/index.html`
+## 5. The PC web UI: `app/static/index.html`
+
+Served by the API on port 5000. It adds, updates (Edit qty → PUT) and deletes items.
 
 ```bash
 nano app/static/index.html
@@ -455,11 +656,12 @@ nano app/static/index.html
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Lab Inventory</title>
   <style>
-    body { font-family: system-ui, sans-serif; max-width: 800px; margin: 2rem auto; padding: 0 1rem; color: #1f2937; }
+    body { font-family: system-ui, sans-serif; max-width: 860px; margin: 2rem auto; padding: 0 1rem; color: #1f2937; }
     form { display: flex; flex-wrap: wrap; gap: .5rem; margin-bottom: .5rem; }
     input, select, button { font: inherit; padding: .4rem .6rem; }
     table { width: 100%; border-collapse: collapse; }
     th, td { text-align: left; padding: .4rem; border-bottom: 1px solid #e5e7eb; }
+    td button { margin-right: .3rem; }
     #msg { min-height: 1.4rem; color: #b91c1c; }
   </style>
 </head>
@@ -491,6 +693,13 @@ nano app/static/index.html
     const rows = document.getElementById('rows');
     const msg = document.getElementById('msg');
 
+    function button(label, onclick) {
+      const b = document.createElement('button');
+      b.textContent = label;
+      b.onclick = onclick;
+      return b;
+    }
+
     // GET: read all items and draw the table
     async function load() {
       const res = await fetch('/api/items');
@@ -503,14 +712,24 @@ nano app/static/index.html
           td.textContent = item[key];      // textContent, never innerHTML: names can't inject HTML
           tr.append(td);
         }
-        const del = document.createElement('button');
-        del.textContent = 'Delete';
-        del.onclick = () => remove(item.id);
         const td = document.createElement('td');
-        td.append(del);
+        td.append(button('Edit qty', () => update(item)), button('Delete', () => remove(item.id)));
         tr.append(td);
         rows.append(tr);
       }
+    }
+
+    // PUT: change the quantity of one item
+    async function update(item) {
+      const answer = prompt(`New quantity for "${item.name}"`, item.quantity);
+      if (answer === null) return;
+      const res = await fetch(`/api/items/${item.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ quantity: Number(answer) }),
+      });
+      msg.textContent = res.ok ? '' : (await res.json()).error;
+      load();
     }
 
     // DELETE: remove one item
@@ -551,7 +770,146 @@ nano app/static/index.html
 
 ---
 
-## 6. Start it and test the API
+## 6. The phone remote (port 8080)
+
+A separate nginx container serves a phone-friendly page on **port 8080** and forwards its `/api/`
+calls to the Flask API. It adds two headers on the way through: the phone's address
+(`X-Real-IP`) and `X-Source: phone`, so Grafana's **Top callers** panel can tell each phone apart
+and separate phone traffic from the PC. The students type a name on the page, which tags their rows
+too. The `limit_req` line is the DDoS protection — left off for now, turned on in step 9.
+
+### 6.1 `phone/default.conf`
+
+```bash
+nano phone/default.conf
+```
+
+```nginx
+# Phone page on port 8080. nginx serves the page and passes /api/ calls to the Flask API.
+# Each phone's address goes to the API in X-Real-IP, so Grafana can tell the phones apart.
+
+# DDoS protection (step 9): at most 5 requests per second from each address.
+limit_req_zone $binary_remote_addr zone=perip:10m rate=5r/s;
+limit_req_status 429;
+
+server {
+    listen 8080;
+    root /usr/share/nginx/html;
+    index index.html;
+
+    location /api/ {
+        # limit_req zone=perip burst=10 nodelay;     # step 9: remove the # to turn protection on
+        proxy_pass http://api:5000;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Source  phone;
+    }
+}
+```
+
+### 6.2 `phone/html/index.html`
+
+Four big buttons — GET, POST, PUT, DELETE. POST adds a random item; PUT and DELETE pick a real item
+id first, so they always act on something. Every tap is one API call that shows on the dashboard.
+
+```bash
+nano phone/html/index.html
+```
+
+```html
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Lab Remote</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { font-family: system-ui, sans-serif; margin: 0; padding: 1rem; background: #0f172a; color: #e2e8f0; }
+    h1 { font-size: 1.3rem; margin: 0 0 .2rem; }
+    .hint { color: #94a3b8; font-size: .85rem; margin-bottom: 1rem; }
+    input { width: 100%; font: inherit; padding: .7rem; border-radius: .5rem; border: 0; margin-bottom: 1rem; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: .7rem; }
+    button { font: inherit; font-weight: 700; font-size: 1.05rem; padding: 1.1rem .5rem; border: 0; border-radius: .7rem; color: #fff; }
+    button:active { transform: scale(.97); }
+    .get { background: #2563eb; } .post { background: #16a34a; }
+    .put { background: #d97706; } .delete { background: #dc2626; }
+    #last { font-family: ui-monospace, monospace; font-size: .85rem; color: #cbd5e1; margin-top: 1rem; min-height: 2.4rem; word-break: break-all; }
+  </style>
+</head>
+<body>
+  <h1>Lab Remote</h1>
+  <div class="hint">Your name labels your requests in Grafana.</div>
+  <input id="who" placeholder="Your name (e.g. Juan's phone)">
+
+  <div class="grid">
+    <button class="get"    onclick="call('GET',    '/api/items')">GET list</button>
+    <button class="post"   onclick="addItem()">POST add</button>
+    <button class="put"    onclick="editItem()">PUT update</button>
+    <button class="delete" onclick="deleteItem()">DELETE</button>
+  </div>
+
+  <div id="last"></div>
+
+  <script>
+    const last = document.getElementById('last');
+    const categories = ['network', 'compute', 'storage', 'other'];
+    const rand = (list) => list[Math.floor(Math.random() * list.length)];
+
+    // The name box tags every request so the instructor can see who sent what.
+    function headers() {
+      const name = document.getElementById('who').value.trim();
+      const h = { 'Content-Type': 'application/json' };
+      if (name) h['X-Client-Name'] = name;
+      return h;
+    }
+
+    async function call(method, path, body) {
+      const opts = { method, headers: headers() };
+      if (body !== undefined) opts.body = JSON.stringify(body);
+      try {
+        const res = await fetch(path, opts);
+        const text = await res.text();
+        last.textContent = `${method} ${path} -> ${res.status}\n${text.slice(0, 200)}`;
+        return { res, text };
+      } catch (e) {
+        last.textContent = `${method} ${path} -> failed: ${e}`;
+      }
+    }
+
+    // Pick a random existing item id, so PUT and DELETE act on something real.
+    async function anyId() {
+      const res = await fetch('/api/items');
+      const items = await res.json();
+      return items.length ? rand(items).id : null;
+    }
+
+    function addItem() {
+      call('POST', '/api/items', {
+        name: 'Item ' + Math.floor(Math.random() * 1000),
+        category: rand(categories),
+        quantity: 1 + Math.floor(Math.random() * 9),
+      });
+    }
+
+    async function editItem() {
+      const id = await anyId();
+      if (id === null) return addItem();
+      call('PUT', `/api/items/${id}`, { quantity: Math.floor(Math.random() * 20) });
+    }
+
+    async function deleteItem() {
+      const id = await anyId();
+      if (id === null) { last.textContent = 'Nothing to delete — add one first.'; return; }
+      call('DELETE', `/api/items/${id}`);
+    }
+  </script>
+</body>
+</html>
+```
+
+---
+
+## 7. Start it and test the API
 
 ```bash
 cd ~/inventory-lab
@@ -559,7 +917,8 @@ docker compose up -d --build
 docker compose ps
 ```
 
-`db` must show **healthy**, and `api` and `grafana` **running**. If one keeps restarting, `docker compose logs api` (or `grafana`) shows why.
+`db` must show **healthy**, and `api`, `phone` and `grafana` **running**. If one keeps restarting,
+`docker compose logs api` (or `phone`, `grafana`) shows why.
 
 Test each method from the VM with `curl`:
 
@@ -572,8 +931,9 @@ curl -s -X POST localhost:5000/api/items \
   -H 'Content-Type: application/json' \
   -d '{"name":"Access point","category":"network","quantity":3}'
 
-# GET one item (use the id the POST printed)
-curl -s localhost:5000/api/items/5
+# PUT: change only the quantity of item 5 (use an id the GET showed)
+curl -s -X PUT localhost:5000/api/items/5 \
+  -H 'Content-Type: application/json' -d '{"quantity":9}'
 
 # DELETE it (HTTP/1.1 204 = deleted, 404 = no such id)
 curl -s -i -X DELETE localhost:5000/api/items/5 | head -1
@@ -582,62 +942,193 @@ curl -s -i -X DELETE localhost:5000/api/items/5 | head -1
 curl -s -X POST localhost:5000/api/items -H 'Content-Type: application/json' -d '{"name":""}'
 ```
 
-The same calls from **Windows PowerShell**:
+The phone path (through nginx on 8080) works the same; the request is logged as `source=phone`:
 
-```powershell
-Invoke-RestMethod http://<vm-ip>:5000/api/items
-Invoke-RestMethod http://<vm-ip>:5000/api/items -Method Post -ContentType 'application/json' -Body '{"name":"Patch cable","category":"network","quantity":20}'
-Invoke-RestMethod http://<vm-ip>:5000/api/items/6 -Method Delete
+```bash
+curl -s localhost:8080/api/items -H 'X-Client-Name: test' | head -c 100
 ```
 
-**Checkpoint 1:** `curl -s localhost:5000/api/items` prints the four sample items as JSON.
+**Checkpoint 1:** `curl -s localhost:5000/api/items` prints the sample items as JSON, and each call
+you just ran added a row to `requests`:
+
+```bash
+docker compose exec db psql -U lab -d inventory -c "SELECT method, path, status, source FROM requests ORDER BY id DESC LIMIT 5;"
+```
 
 ---
 
-## 7. Grafana
+## 8. Grafana and the phones
 
-### 7.1 Sign in and open the dashboard
+### 8.1 Sign in and open the dashboard
 
-1. On Windows, open **`http://<vm-ip>:3000`**.
+1. On a PC, open **`http://<vm-ip>:3000`**.
 2. Sign in as **`admin`** / **`C1sc0123`**.
 3. Open **Dashboards → Lab → Lab Inventory**.
 
-Check the data source too: **Connections → Data sources → Inventory DB → Save & test** must say *Database Connection OK*.
+Check the data source: **Connections → Data sources → Inventory DB → Save & test** must say
+*Database Connection OK*.
 
-> Without provisioning (step 3.3), students would add it by hand: **Connections → Data sources → Add data source → PostgreSQL**, Host `db:5432`, Database `inventory`, User `lab`, Password `labpass`, TLS/SSL Mode `disable`, then **Save & test**. Do it once on the instructor PC to show where the settings live.
+### 8.2 Watch the UI change the dashboard
 
-### 7.2 Watch the UI change the dashboard
+Put two windows side by side — the UI at `http://<vm-ip>:5000` and the dashboard:
 
-Put the two browser windows side by side:
+1. **Add** `Firewall`, `network`, `5`. Within 5 s **Items** +1, **Total quantity** +5, the *network*
+   bar grows, the row appears, and the **Requests per second** / **Top callers** panels tick.
+2. **Edit qty** on a row (PUT) and **Delete** one. The numbers follow.
 
-1. Left: the UI at **`http://<vm-ip>:5000`**. Right: the Grafana dashboard.
-2. **Add** `Firewall`, category `network`, quantity `5`. Within 5 seconds **Items** goes up by 1, **Total quantity** by 5, the *network* bar grows, and the row appears in **All items**.
-3. **Delete** the row. The numbers go back down.
-4. Add three items quickly. The **Items added per minute** line shows the spike.
+### 8.3 Bring in the phones
 
-**Checkpoint 2:** every Add and Delete in the UI shows up on the dashboard within 5 seconds.
+Make sure phones can reach the VM — see [classroom_network.md Part 5](classroom_network.md#5-phones-reaching-the-vms).
+On each phone, open **`http://<vm-ip>:8080`** (e.g. `http://10.12.1.50:8080`), type a name, and tap
+the buttons. Each tap is a GET / POST / PUT / DELETE that shows on the dashboard within 5 seconds,
+and the phone's name appears in **Top callers**.
 
-### 7.3 Build a panel by hand
+> **Talk point:** the phones never touch the database directly. They hit nginx on 8080, which
+> forwards to the API, which does the SQL. Three layers — exactly like a real web app behind a
+> reverse proxy.
 
-Students add a pie chart of items per category to the same dashboard:
+### 8.4 Build a panel by hand
 
-1. On **Lab Inventory**, click **Edit → Add → Visualization**.
-2. Data source: **Inventory DB**.
-3. Below the query, switch from **Builder** to **Code** and type:
+1. On **Lab Inventory**, click **Edit → Add → Visualization**, data source **Inventory DB**.
+2. Switch the query from **Builder** to **Code** and type:
 
    ```sql
    SELECT category, count(*) AS items
-   FROM items
-   GROUP BY category
-   ORDER BY category
+   FROM items GROUP BY category ORDER BY category
    ```
 
-4. Set **Format** to **Table** and click **Run query**.
-5. At the top right, change the visualization to **Pie chart**. Under **Value options → Show**, choose **All values**.
-6. Title: `Items per category`. Click **Save dashboard**, then **Back to dashboard**.
-7. Add an item in the UI with a new category, such as `other`, and watch a new slice appear.
+3. Set **Format** to **Table**, **Run query**, then change the visualization (top right) to
+   **Pie chart**. Title it `Items per category`, **Save dashboard**.
 
-> **Ask:** "Why does the pie use `count(*)` but the bar chart `sum(quantity)`?" One counts rows (how many kinds of item), the other adds up the quantity column (how many pieces in stock). Same table, different question.
+**Checkpoint 2:** every Add / Update / Delete from a PC or a phone shows on the dashboard within 5 s,
+and each phone shows up by name in **Top callers**.
+
+---
+
+## 9. Traffic demo: flood, then defend (the DDoS lab)
+
+This is the security exercise: generate a burst of requests against **your own lab VM**, watch the
+dashboard react, then turn on an nginx rate limit and watch it absorb the burst. It shows the two
+halves of handling a denial-of-service flood — **seeing** it and **blunting** it — with a standard
+load-testing tool (`ab`, Apache Bench). Point the tool only at your own lab.
+
+### 9.1 The load-test script: `loadtest.sh`
+
+```bash
+nano loadtest.sh
+```
+
+```bash
+#!/usr/bin/env bash
+# Classroom load test: send a burst of GET requests to the lab's own API so the
+# traffic shows up in Grafana. Run it on the VM against localhost, or from one PC
+# against the instructor VM. This is a teaching tool for the rate-limit lab; point
+# it only at your own lab VM.
+#
+#   bash loadtest.sh [url] [total_requests] [concurrency]
+#   bash loadtest.sh http://10.12.1.50:8080/api/items 2000 50
+set -euo pipefail
+
+URL="${1:-http://localhost:8080/api/items}"
+TOTAL="${2:-2000}"
+CONCURRENCY="${3:-50}"
+
+echo "Load test -> $URL"
+echo "  $TOTAL requests, $CONCURRENCY at a time"
+echo
+
+if command -v ab >/dev/null 2>&1; then
+  # Apache Bench: -H tags the rows in Grafana as coming from the load test.
+  ab -n "$TOTAL" -c "$CONCURRENCY" -H "X-Client-Name: loadtest" "$URL"
+else
+  echo "ab not found (sudo apt-get install -y apache2-utils). Using a curl fallback."
+  start=$(date +%s)
+  done=0
+  while [ "$done" -lt "$TOTAL" ]; do
+    for _ in $(seq 1 "$CONCURRENCY"); do
+      curl -s -o /dev/null -H "X-Client-Name: loadtest" "$URL" &
+    done
+    wait
+    done=$((done + CONCURRENCY))
+    printf "\r  sent %d/%d" "$done" "$TOTAL"
+  done
+  echo
+  echo "  took $(( $(date +%s) - start ))s"
+fi
+echo
+echo "Watch Grafana: 'Requests per second by method' spikes, 'Response time' climbs."
+echo "With the rate limit on (phone/default.conf step 9), 'Rejected (429)' rises instead."
+```
+
+Install Apache Bench once (optional — the script falls back to `curl` without it):
+
+```bash
+sudo apt-get install -y apache2-utils
+```
+
+### 9.2 Run the flood (protection OFF)
+
+The rate-limit line in `phone/default.conf` is still commented out. Open the Grafana dashboard, then
+on the VM:
+
+```bash
+cd ~/inventory-lab
+bash loadtest.sh http://localhost:8080/api/items 3000 60
+```
+
+Within 5 seconds the dashboard shows it:
+
+- **Requests / sec** jumps into the orange/red,
+- **Requests per second by method** spikes on `GET`,
+- **Response time** climbs as the requests queue behind the 32 worker slots,
+- **Top callers** shows `loadtest` far above everyone else,
+- **Rejected (429)** stays at 0 — nothing is stopping the flood yet.
+
+> **Talk point:** nothing here is "hacking". It's the same tool you'd use to check how much traffic a
+> server can take. A denial-of-service attack is just this, from many sources at once, aimed at
+> someone else's server without permission. Here it's your own VM, so it's a measurement.
+
+### 9.3 Turn on the rate limit (protection ON)
+
+Edit `phone/default.conf` and **remove the `#`** before the `limit_req` line:
+
+```bash
+nano phone/default.conf
+```
+
+```nginx
+    location /api/ {
+        limit_req zone=perip burst=10 nodelay;      # now ON: 5 req/s per address, burst 10
+        proxy_pass http://api:5000;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Source  phone;
+    }
+```
+
+Reload just the phone container and run the flood again:
+
+```bash
+docker compose restart phone
+bash loadtest.sh http://localhost:8080/api/items 3000 60
+```
+
+This time:
+
+- **Rejected (429)** shoots up — nginx turns away everything above 5 requests/second per address,
+- **Response time** stays low, because the API only receives what gets through,
+- **Requests per second by method** shows a mix of `GET` (200) and the rejects.
+
+The API — and the database behind it — stay healthy through the flood. That's the defense.
+
+> **Ask:** "The attacker still sends 3000 requests. What changed?" nginx answers the extra ones
+> itself with a cheap `429` and never passes them to the app, so the expensive work (Python + SQL)
+> is protected. Real edge/WAF/CDN protection scales this idea up.
+
+**Checkpoint 3:** with the limit off, the flood drives response time up and 429s stay at 0; with the
+limit on, 429s rise and response time stays flat. Students can explain why.
+
+> Reset the counters for a clean demo by narrowing the dashboard time range (top right) to
+> **Last 5 minutes**, or clear the log: `docker compose exec db psql -U lab -d inventory -c "TRUNCATE requests;"`
 
 ---
 
@@ -647,32 +1138,39 @@ Students add a pie chart of items per category to the same dashboard:
 |---|---|
 | Stop everything, keep the data | `docker compose down` |
 | Start again | `docker compose up -d` |
-| Rebuild after editing `app.py` or `index.html` | `docker compose up -d --build api` |
+| Rebuild after editing `app.py` or the PC UI | `docker compose up -d --build api` |
+| Reload the phone page or `default.conf` | `docker compose restart phone` |
 | Reload Grafana after editing a provisioning file | `docker compose restart grafana` |
 | Open the database shell | `docker compose exec db psql -U lab -d inventory` |
-| Delete everything, including the data (starts again from `init.sql`) | `docker compose down -v` |
+| Clear the traffic log (clean demo) | `docker compose exec db psql -U lab -d inventory -c "TRUNCATE requests;"` |
+| Delete everything, data included (re-runs `init.sql`) | `docker compose down -v` |
 
 ## Instructor checklist
 
 | # | Check | How |
 |---|---|---|
-| 1 | All three containers up | `docker compose ps`: `db` healthy, `api` and `grafana` running |
+| 1 | All four services up | `docker compose ps`: `db` healthy, `api`/`phone`/`grafana` running |
 | 2 | API answers | `curl -s localhost:5000/api/items` |
-| 3 | UI opens from Windows | `http://<vm-ip>:5000` |
-| 4 | Grafana data source works | Inventory DB → **Save & test** |
-| 5 | Dashboard follows the UI | Add and delete an item, the panels change within 5 s |
-| 6 | Hand-built panel saved | **Items per category** pie on Lab Inventory |
+| 3 | PC UI opens | `http://<vm-ip>:5000` |
+| 4 | Phone page opens from a phone | `http://<vm-ip>:8080` |
+| 5 | Grafana data source works | Inventory DB → **Save & test** |
+| 6 | Dashboard follows the UI/phones | add/update/delete, panels change within 5 s |
+| 7 | Flood is visible | `bash loadtest.sh` → requests/sec and response-time climb |
+| 8 | Rate limit defends | uncomment `limit_req`, restart phone, re-run → 429s rise, response time flat |
 
 ## Troubleshooting
 
 | Problem | Cause | Fix |
 |---|---|---|
-| `docker compose up` stops at *pull access denied* or *timeout* | No internet on the VM | `ping -c 3 google.com`; fix the network ([conf.md 3.1](conf.md#31-no-classroom-router-internet-through-vmware-nat) if there's no router) |
-| *port is already allocated* | Port 3000 or 5000 is in use | `docker ps` to find it, or change the left port in `docker-compose.yml` |
-| Browser can't open `:5000` or `:3000`, but `curl localhost:5000` works on the VM | Wrong address, or Windows can't reach the VM | Use the VM's own address (`ip -br a`). On NAT, open `208.8.8.50`, not `10.m.1.50` |
-| `api` keeps restarting | A typo in `app.py` | `docker compose logs api` shows the Python error and line number |
-| UI shows nothing, `/api/items` returns 500 | The table doesn't exist: `init.sql` only runs on an empty volume | Fix `db/init.sql`, then `docker compose down -v && docker compose up -d` (deletes the data) |
-| Grafana panels say *No data* or *db query error* | Data source can't reach the database | Inventory DB → **Save & test**. Check `postgres.yml` matches the compose file, then `docker compose restart grafana` |
-| Dashboard **Lab Inventory** isn't there | JSON error in `inventory.json`, or the volume path is wrong | `docker compose logs grafana \| grep -i dashboard` |
-| Dashboard doesn't change until you press F5 | Auto-refresh is off | Top right refresh menu: **5s** |
-| Grafana login fails with `C1sc0123` | The `grafana-data` volume was created with another password | `docker compose exec grafana grafana cli admin reset-admin-password C1sc0123` |
+| `docker compose up` stops at *pull access denied* or *timeout* | No internet on the VM | `ping -c 3 google.com`; fix the network ([conf.md 3.1](conf.md#31-no-classroom-router-internet-through-vmware-nat)) |
+| *port is already allocated* | Port 3000, 5000 or 8080 in use | `docker ps` to find it, or change the left port in `docker-compose.yml` |
+| Browser/phone can't open `:5000`/`:8080`/`:3000`, but `curl localhost` works on the VM | Wrong address, or the device can't reach the VM | Use the VM's own address (`ip -br a`). On NAT, open `208.8.8.50`. Phones: [classroom_network.md Part 5](classroom_network.md#5-phones-reaching-the-vms) |
+| Phone page loads but buttons show *failed* | nginx can't reach the API | `docker compose logs phone`; check `proxy_pass http://api:5000` and that `api` is running |
+| `api` keeps restarting | A typo in `app.py` | `docker compose logs api` shows the Python error and line |
+| UI shows nothing, `/api/items` returns 500 | Tables missing: `init.sql` only runs on an empty volume | Fix `db/init.sql`, then `docker compose down -v && docker compose up -d` (deletes data) |
+| Grafana panels say *No data* | Data source can't reach the DB, or time range too narrow | Inventory DB → **Save & test**; set range to **Last 15 minutes**; `docker compose restart grafana` |
+| Traffic panels empty but stock panels work | No requests logged yet | Click around the UI/phone, or run `loadtest.sh`; check `SELECT count(*) FROM requests;` |
+| Dashboard **Lab Inventory** isn't there | JSON error in `inventory.json` | `docker compose logs grafana \| grep -i dashboard` |
+| 429s never appear in step 9.3 | `limit_req` still commented, or phone not restarted | Remove the `#`, then `docker compose restart phone` |
+| Flood barely moves the graphs | Too few requests, or `ab` not installed (slow curl fallback) | `sudo apt-get install -y apache2-utils`; raise the numbers: `bash loadtest.sh <url> 5000 100` |
+| Grafana login fails with `C1sc0123` | The `grafana-data` volume kept an old password | `docker compose exec grafana grafana cli admin reset-admin-password C1sc0123` |

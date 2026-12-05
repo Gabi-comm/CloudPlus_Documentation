@@ -396,7 +396,7 @@ The script:
 |---|---|
 | Host name | `rivan-m` |
 | Static IP | `10.m.1.50/24`, gateway `10.m.1.4`, DNS `8.8.8.8 1.1.1.1` (netplan) |
-| Firewall (ufw) | 22 SSH, 80 console, 8025 Mailpit, 9000 S3 API, 20000-20999 RDS, 21000-21099 EKS, 22000-23999 EC2 |
+| Firewall (ufw) | 22 SSH, 80 console, 8025 Mailpit, 9000 S3 API, 20000-20999 RDS, 21000-21099 EKS, 22000-23999 EC2, and 3000/5000/8080 for the [Grafana lab](grafana_lab.md) |
 | `~/rivan.env` | Every Rivan Console setting, with new random secrets, and this PC's IP as the address shown on the console pages |
 
 If `M` is still `0`, the script stops and tells the student to edit it. If the IP changes, the SecureCRT session freezes: close it and reconnect to the new `10.m.1.50`.

@@ -7,7 +7,8 @@ Lab guides for the **Rivan Management Console** cloud course.
 | [conf.md](conf.md) | Instructor, in class | Build the lab server on each classroom PC: VMware VM → Ubuntu → internet check → SecureCRT → setup scripts → Docker → console at `http://10.m.1.50` |
 | [day1_cloudinfra.md](day1_cloudinfra.md) | Students, Day 1 | Build the cloud topology step by step (VPC, subnets, IGW, route tables, security groups, EC2, RDS, S3, peering), with a check after every step. Ends with a final project: an HTML website designed with Gemini, deployed on EC2 with admin and user roles, backed up to S3 |
 | [homesetup.md](homesetup.md) | Students, at home | The same setup on your own PC or laptop, with your home network's IP |
-| [grafana_lab.md](grafana_lab.md) | Students, after setup | Run PostgreSQL, Grafana and a Flask web UI in Docker on the VM. The UI adds (POST), lists (GET) and deletes (DELETE) items, and a Grafana dashboard shows every change within 5 seconds. Includes building a panel by hand |
+| [classroom_network.md](classroom_network.md) | Instructor | One-time network prep for the teaching laptop and a scan to confirm the lab network (laptop ↔ every VM, phones → VMs) is healthy before class |
+| [grafana_lab.md](grafana_lab.md) | Students, after setup | Run PostgreSQL, Grafana, a Flask API and an nginx phone page in Docker on the VM. The PC UI and the phone remote add (POST), list (GET), update (PUT) and delete (DELETE) items; the API logs every call, and the Grafana dashboard shows both stock and live traffic within 5 seconds. Ends with a DDoS demo: flood the lab with a load tester, then turn on an nginx rate limit and watch it absorb the burst. Includes building a panel by hand |
 | [OVA_SHARING.md](OVA_SHARING.md) | Instructor | Export the finished VM as an OVA and share it |
 
 **Order:** `conf.md` (or `homesetup.md` at home) → `day1_cloudinfra.md`. `grafana_lab.md` works any time after setup.
