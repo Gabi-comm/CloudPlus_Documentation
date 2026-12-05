@@ -106,7 +106,7 @@ In SecureCRT (or the VMware console):
 ping -c 3 google.com        # internet, needed to download the images
 docker --version
 docker compose version
-sudo ss -tlnp | grep -E ':(3000|5000|8080) '     # no output = all three ports are free
+sudo ss -tlnp | grep -E ':(3000|5000|5432|8080) '     # no output = all four ports are free
 ```
 
 | Result | Fix |
@@ -128,7 +128,7 @@ At the end of step 6 the folder holds these files:
 ```
 inventory-lab/
 ├── docker-compose.yml                              runs db, api, phone, grafana
-├── loadtest.sh                                     the traffic generator (step 9)
+├── loadtest.sh                                     the instructor's traffic test (step 10)
 ├── db/init.sql                                     items + requests tables
 ├── app/
 │   ├── Dockerfile                                  builds the API image
@@ -323,7 +323,7 @@ providers:
 ### 3.5 The dashboard: `grafana/dashboards/inventory.json`
 
 Nine panels, refreshed every 5 seconds. The top row are the numbers you watch during the DDoS demo
-(requests/sec, rejected 429s); the middle row is the live traffic; the bottom is the stock. Step 8
+(requests/sec, rejected 429s); the middle row is the live traffic; the bottom is the stock. Step 9.4
 shows how to build a panel by hand.
 
 ```bash
@@ -839,7 +839,7 @@ A separate nginx container serves a phone-friendly page on **port 8080** and for
 calls to the Flask API. It adds two headers on the way through: the phone's address
 (`X-Real-IP`) and `X-Source: phone`, so Grafana's **Top callers** panel can tell each phone apart
 and separate phone traffic from the PC. The students type a name on the page, which tags their rows
-too. The `limit_req` line is the DDoS protection — left off for now, turned on in step 9.
+too. The `limit_req` line is the DDoS protection — left off for now, turned on in Part C.
 
 ### 6.1 `phone/default.conf`
 
@@ -851,7 +851,7 @@ nano phone/default.conf
 # Phone page on port 8080. nginx serves the page and passes /api/ calls to the Flask API.
 # Each phone's address goes to the API in X-Real-IP, so Grafana can tell the phones apart.
 
-# DDoS protection (step 9): at most 5 requests per second from each address.
+# DDoS protection (Part C): at most 5 requests per second from each address.
 limit_req_zone $binary_remote_addr zone=perip:10m rate=5r/s;
 limit_req_status 429;
 
@@ -861,7 +861,7 @@ server {
     index index.html;
 
     location /api/ {
-        # limit_req zone=perip burst=10 nodelay;     # step 9: remove the # to turn protection on
+        # limit_req zone=perip burst=10 nodelay;     # Part C: remove the # to turn protection on
         proxy_pass http://api:5000;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Source  phone;
@@ -1020,29 +1020,73 @@ docker compose exec db psql -U lab -d inventory -c "SELECT method, path, status,
 
 ---
 
-## 8. Grafana and the phones
+## 8. Open it to the classroom (Wi-Fi)
 
-### 8.1 Sign in and open the dashboard
+Students and phones reach the app through the instructor machine's **Wi-Fi address**. Pick one way:
 
-1. On a PC, open **`http://<vm-ip>:3000`**.
+**A. VM on the instructor laptop, VMware port forwarding (recommended).** The VM keeps its NAT
+adapter; the laptop forwards the ports from its Wi-Fi address. On the laptop: VMware → **Edit →
+Virtual Network Editor → Change Settings → VMnet8 → NAT Settings… → Port Forwarding → Add**:
+
+| Host port | Type | Virtual machine IP | VM port | For |
+|---|---|---|---|---|
+| `8080` | TCP | `<vm-nat-ip>` | `8080` | App + phone remote + load tests |
+| `5432` | TCP | `<vm-nat-ip>` | `5432` | Students' Grafana (read-only) |
+| `3100` | TCP | `<vm-nat-ip>` | `3000` | The projector Grafana (port 3000 is already used on the instructor laptop) |
+
+`<vm-nat-ip>` is the VM's address from `ip -br a`. **OK → Apply → OK**.
+Then `<instructor-ip>` = the laptop's Wi-Fi address: `ipconfig` → *Wireless LAN adapter Wi-Fi* →
+IPv4 Address (e.g. `192.168.1.5`).
+
+**B. VM bridged to the Wi-Fi.** VM → Settings → Network Adapter → **Bridged** to the Wi-Fi adapter.
+The VM gets its own Wi-Fi address, which is `<instructor-ip>`. No forwarding needed, and Grafana
+sees each caller's real address. Some Wi-Fi networks don't allow bridged VMs; if the VM gets no
+address, use A.
+
+**Check from one student PC before class** (PowerShell):
+
+```powershell
+Test-NetConnection <instructor-ip> -Port 8080     # TcpTestSucceeded : True
+Test-NetConnection <instructor-ip> -Port 5432     # TcpTestSucceeded : True
+```
+
+and open `http://<instructor-ip>:8080` on a **phone** on the same Wi-Fi: the phone remote must load.
+
+| Fails | Cause | Fix |
+|---|---|---|
+| Both ports fail from every PC, but work on the instructor machine itself | The Wi-Fi blocks devices from reaching each other (client isolation) | Use a Wi-Fi without isolation (your own router or a hotspot) for everyone |
+| Both fail | Wrong address, VMware forwarding missing, or a firewall on the instructor machine | `ipconfig` again; check the forwarding rules; allow 8080 and 5432 |
+| 8080 works, 5432 doesn't | The `5432:5432` line is missing in `docker-compose.yml`, or no forward for 5432 | Add it, `docker compose up -d` |
+
+> **With A, every request reaches the app from the same address** (VMware's NAT). The per-address
+> rate limit in Part C then counts the **whole class as one caller**: once it's on, everyone shares
+> 5 requests/second, phones included. That's still a good demo (talk about legitimate users caught
+> by a blunt limit), and the dashboards still tell callers apart by the **name** they type. With B,
+> each caller keeps its own address and its own limit.
+
+## 9. The projector dashboard and the phones
+
+### 9.1 Sign in and open the dashboard
+
+1. On the projector PC, open **`http://<instructor-ip>:3100`** (way A in step 8) or **`http://<instructor-ip>:3000`** (way B).
 2. Sign in as **`admin`** / **`C1sc0123`**.
 3. Open **Dashboards → Lab → Lab Inventory**.
 
 Check the data source: **Connections → Data sources → Inventory DB → Save & test** must say
 *Database Connection OK*.
 
-### 8.2 Watch the UI change the dashboard
+### 9.2 Watch the UI change the dashboard
 
-Put two windows side by side — the UI at `http://<vm-ip>:5000` and the dashboard:
+Put two windows side by side — the UI at `http://<vm-nat-ip>:5000` (from the instructor laptop) and the dashboard:
 
 1. **Add** `Firewall`, `network`, `5`. Within 5 s **Items** +1, **Total quantity** +5, the *network*
    bar grows, the row appears, and the **Requests per second** / **Top callers** panels tick.
 2. **Edit qty** on a row (PUT) and **Delete** one. The numbers follow.
 
-### 8.3 Bring in the phones
+### 9.3 Bring in the phones
 
 Phones must be on a network that reaches the lab machine (see *You need* at the top).
-On each phone, open **`http://<vm-ip>:8080`**, type a name, and tap
+On each phone, open **`http://<instructor-ip>:8080`**, type a name, and tap
 the buttons. Each tap is a GET / POST / PUT / DELETE that shows on the dashboard within 5 seconds,
 and the phone's name appears in **Top callers**.
 
@@ -1050,7 +1094,7 @@ and the phone's name appears in **Top callers**.
 > forwards to the API, which does the SQL. Three layers — exactly like a real web app behind a
 > reverse proxy.
 
-### 8.4 Build a panel by hand
+### 9.4 Build a panel by hand
 
 1. On **Lab Inventory**, click **Edit → Add → Visualization**, data source **Inventory DB**.
 2. Switch the query from **Builder** to **Code** and type:
@@ -1068,14 +1112,10 @@ and each phone shows up by name in **Top callers**.
 
 ---
 
-## 9. Traffic demo: flood, then defend (the DDoS lab)
+## 10. The instructor's load-test script: `loadtest.sh`
 
-This is the security exercise: generate a burst of requests against **your own lab VM**, watch the
-dashboard react, then turn on an nginx rate limit and watch it absorb the burst. It shows the two
-halves of handling a denial-of-service flood — **seeing** it and **blunting** it — with a standard
-load-testing tool (`ab`, Apache Bench). Point the tool only at your own lab.
-
-### 9.1 The load-test script: `loadtest.sh`
+For testing the target yourself before class (from the instructor machine). Students use Apache
+Bench directly in Part C.
 
 ```bash
 nano loadtest.sh
@@ -1120,7 +1160,7 @@ else
 fi
 echo
 echo "Watch Grafana: 'Requests per second by method' spikes, 'Response time' climbs."
-echo "With the rate limit on (phone/default.conf step 9), 'Rejected (429)' rises instead."
+echo "With the rate limit on (phone/default.conf, Part C), 'Rejected (429)' rises instead."
 ```
 
 Install Apache Bench once (optional — the script falls back to `curl` without it):
@@ -1129,69 +1169,160 @@ Install Apache Bench once (optional — the script falls back to `curl` without 
 sudo apt-get install -y apache2-utils
 ```
 
-### 9.2 Run the flood (protection OFF)
+Test it once on the instructor machine: `bash loadtest.sh http://localhost:8080/api/items 2000 50`.
+The projector dashboard must spike.
 
-The rate-limit line in `phone/default.conf` is still commented out. Open the Grafana dashboard, then
-on the VM:
+---
+
+# Part B. Students: build your own Grafana on the instructor's database
+
+Each student runs Grafana on **their own** machine and connects it to the **instructor's** database.
+You only read it, with a read-only login, so nothing you do in Grafana can change the instructor's
+data. Every request anyone sends to the app shows up on your dashboard.
+
+You need the instructor's address, `<instructor-ip>`, from the board.
+
+## B1. Start Grafana
+
+On your **VM** (the Rivan VM is fine: Grafana runs as its own container and doesn't touch the
+console):
+
+```bash
+docker run -d --name grafana --restart unless-stopped -p 3000:3000 \
+  -e GF_SECURITY_ADMIN_PASSWORD=C1sc0123 grafana/grafana:11.3.0
+docker ps --filter name=grafana        # STATUS: Up
+```
+
+Check that your VM reaches the instructor's database:
+
+```bash
+timeout 3 bash -c "</dev/tcp/<instructor-ip>/5432" && echo "5432 reachable"
+```
+
+On your PC, open **`http://<your-vm-nat-ip>:3000`** (the `ens34` address from `ip -br a`) and sign
+in as **`admin`** / **`C1sc0123`**.
+
+> No VM? Grafana for Windows works too: download the Windows zip from grafana.com, run
+> `bin\grafana-server.exe`, open `http://localhost:3000` (`admin` / `admin`).
+
+## B2. Connect to the instructor's database
+
+**Connections → Data sources → Add data source → PostgreSQL**:
+
+| Field | Value |
+|---|---|
+| Name | `Instructor DB` |
+| Host URL | `<instructor-ip>:5432` |
+| Database name | `inventory` |
+| Username | `grafana_ro` |
+| Password | `readonly` |
+| TLS/SSL Mode | `disable` |
+| Version | `15+` |
+
+**Save & test** must say *Database Connection OK*.
+
+## B3. Build the dashboard by hand
+
+**Dashboards → New → New dashboard → Add visualization → Instructor DB**. For each panel below: in
+the query editor switch **Builder → Code**, paste the SQL, set **Format**, **Run query**, choose the
+visualization (top right), type the title, then **Back to dashboard**.
+
+| # | Title | Visualization | Format | SQL |
+|---|---|---|---|---|
+| 1 | Requests / sec (last 1 min) | Stat (unit: *requests/sec*) | Table | `SELECT count(*)::float / 60 AS rps FROM requests WHERE ts > now() - interval '1 minute'` |
+| 2 | Rejected (429) last 1 min | Stat | Table | `SELECT count(*) AS rejected FROM requests WHERE status = 429 AND ts > now() - interval '1 minute'` |
+| 3 | Requests per second by method | Time series | Time series | `SELECT date_trunc('second', ts) AS time, method AS metric, count(*) AS value FROM requests WHERE $__timeFilter(ts) GROUP BY 1, 2 ORDER BY 1` |
+| 4 | Response time (ms) | Time series | Time series | `SELECT to_timestamp(floor(extract(epoch from ts) / 5) * 5) AS time, 'avg' AS metric, avg(duration_ms) AS value FROM requests WHERE $__timeFilter(ts) GROUP BY 1 ORDER BY 1` |
+| 5 | Top callers (last 5 min) | Table | Table | `SELECT COALESCE(NULLIF(client_name, ''), client_ip) AS caller, count(*) AS requests, sum((status >= 400)::int) AS errors FROM requests WHERE ts > now() - interval '5 minutes' GROUP BY 1 ORDER BY requests DESC LIMIT 15` |
+| 6 | Stock by category | Bar chart | Table | `SELECT category, sum(quantity) AS quantity FROM items GROUP BY category ORDER BY category` |
+
+Then, at the top right: time range **Last 15 minutes**, refresh **5s**. **Save dashboard** as
+`DDoS watch - <your name>`.
+
+> `$__timeFilter(ts)` is a Grafana macro: Grafana replaces it with the time range at the top right.
+> Panel 4 can also show the 95th percentile: add a second query
+> `SELECT to_timestamp(floor(extract(epoch from ts) / 5) * 5) AS time, 'p95' AS metric, percentile_cont(0.95) WITHIN GROUP (ORDER BY duration_ms) AS value FROM requests WHERE $__timeFilter(ts) GROUP BY 1 ORDER BY 1`.
+
+> **Ask:** "Why does panel 1 use `count(*)` and panel 6 `sum(quantity)`?" One counts requests (rows
+> in the log), the other adds up stock. Same database, different questions.
+
+**Checkpoint B:** your six panels show data, and the numbers match the projector.
+
+---
+
+# Part C. Together: normal traffic, the flood, the defence
+
+Everyone keeps their own dashboard open. The instructor's dashboard is on the projector.
+
+## C1. Normal traffic (phones)
+
+Everyone opens **`http://<instructor-ip>:8080`** on their phone (same Wi-Fi), types a name, and taps
+GET / POST / PUT / DELETE. Within 5 seconds every dashboard shows the taps, and **Top callers** lists
+the names.
+
+## C2. The flood (protection off)
+
+On your **VM**, install Apache Bench once and flood the instructor's app:
+
+```bash
+sudo apt-get install -y apache2-utils
+ab -n 3000 -c 60 -H "X-Client-Name: $(hostname)" http://<instructor-ip>:8080/api/items
+```
+
+`-n 3000` sends 3000 requests, `-c 60` 60 at a time. On every dashboard:
+
+- **Requests / sec** turns red,
+- **Requests per second by method** spikes on `GET`,
+- **Response time** climbs: the app handles 32 requests at once and the rest wait,
+- **Top callers** shows each student's VM name (`rivan-1`, `rivan-2`, …),
+- **Rejected (429)** stays 0: nothing stops the flood yet.
+
+Phones feel the app slow down.
+
+> **Talk point:** this is the same tool you'd use to measure how much traffic a server can take. A
+> denial-of-service attack is this, from many sources at once, against a server without permission.
+> Here it's the class's own lab app, so it's a measurement.
+
+## C3. The defence (instructor turns on the rate limit)
+
+On the instructor machine:
 
 ```bash
 cd ~/inventory-lab
-bash loadtest.sh http://localhost:8080/api/items 3000 60
-```
-
-Within 5 seconds the dashboard shows it:
-
-- **Requests / sec** jumps into the orange/red,
-- **Requests per second by method** spikes on `GET`,
-- **Response time** climbs as the requests queue behind the 32 worker slots,
-- **Top callers** shows `loadtest` far above everyone else,
-- **Rejected (429)** stays at 0 — nothing is stopping the flood yet.
-
-> **Talk point:** nothing here is "hacking". It's the same tool you'd use to check how much traffic a
-> server can take. A denial-of-service attack is just this, from many sources at once, aimed at
-> someone else's server without permission. Here it's your own VM, so it's a measurement.
-
-### 9.3 Turn on the rate limit (protection ON)
-
-Edit `phone/default.conf` and **remove the `#`** before the `limit_req` line:
-
-```bash
-nano phone/default.conf
-```
-
-```nginx
-    location /api/ {
-        limit_req zone=perip burst=10 nodelay;      # now ON: 5 req/s per address, burst 10
-        proxy_pass http://api:5000;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Source  phone;
-    }
-```
-
-Reload just the phone container and run the flood again:
-
-```bash
+nano phone/default.conf          # remove the # in front of:  limit_req zone=perip burst=10 nodelay;
 docker compose restart phone
-bash loadtest.sh http://localhost:8080/api/items 3000 60
 ```
 
-This time:
+Everyone runs the same `ab` command again. On every dashboard:
 
-- **Rejected (429)** shoots up — nginx turns away everything above 5 requests/second per address,
-- **Response time** stays low, because the API only receives what gets through,
-- **Requests per second by method** shows a mix of `GET` (200) and the rejects.
+- **Rejected (429)** climbs,
+- **Response time** stays flat: the app only gets what passes the limit,
+- `ab` reports many *Non-2xx responses*: those are the 429s.
 
-The API — and the database behind it — stay healthy through the flood. That's the defense.
+> **Ask:** "The flood still arrives. What changed?" nginx answers the excess itself with a cheap
+> `429` and never passes it to the app and the database. Real DDoS protection (CDNs, WAFs, cloud
+> load balancers) does the same further out, closer to the attacker.
 
-> **Ask:** "The attacker still sends 3000 requests. What changed?" nginx answers the extra ones
-> itself with a cheap `429` and never passes them to the app, so the expensive work (Python + SQL)
-> is protected. Real edge/WAF/CDN protection scales this idea up.
+> With the instructor VM behind VMware port forwarding (step 8, way A), the whole class shares one
+> limit, so phones get 429s too while the flood runs. Use it: a blunt limit also blocks
+> legitimate users, which is why real systems limit per user or per API key.
 
-**Checkpoint 3:** with the limit off, the flood drives response time up and 429s stay at 0; with the
-limit on, 429s rise and response time stays flat. Students can explain why.
+**Checkpoint C:** with protection off the flood drives response time up and 429s stay 0; with it
+on, 429s rise and response time stays flat. Every student saw both on their own dashboard.
 
-> Reset the counters for a clean demo by narrowing the dashboard time range (top right) to
-> **Last 5 minutes**, or clear the log: `docker compose exec db psql -U lab -d inventory -c "TRUNCATE requests;"`
+## C4. Reset
+
+Instructor, to clear the traffic log for the next class (stock stays):
+
+```bash
+docker compose exec db psql -U lab -d inventory -c "TRUNCATE requests;"
+```
+
+Turn protection off again: put the `#` back in `phone/default.conf`, `docker compose restart phone`.
+
+Students can remove their Grafana with `docker rm -f grafana`.
+
+Only aim the load test at the instructor's lab app, never at any other machine or service.
 
 ---
 
@@ -1208,18 +1339,21 @@ limit on, 429s rise and response time stays flat. Students can explain why.
 | Clear the traffic log (clean demo) | `docker compose exec db psql -U lab -d inventory -c "TRUNCATE requests;"` |
 | Delete everything, data included (re-runs `init.sql`) | `docker compose down -v` |
 
-## Instructor checklist
+## Checklist
 
-| # | Check | How |
-|---|---|---|
-| 1 | All four services up | `docker compose ps`: `db` healthy, `api`/`phone`/`grafana` running |
-| 2 | API answers | `curl -s localhost:5000/api/items` |
-| 3 | PC UI opens | `http://<vm-ip>:5000` |
-| 4 | Phone page opens from a phone | `http://<vm-ip>:8080` |
-| 5 | Grafana data source works | Inventory DB → **Save & test** |
-| 6 | Dashboard follows the UI/phones | add/update/delete, panels change within 5 s |
-| 7 | Flood is visible | `bash loadtest.sh` → requests/sec and response-time climb |
-| 8 | Rate limit defends | uncomment `limit_req`, restart phone, re-run → 429s rise, response time flat |
+| # | Who | Check | How |
+|---|---|---|---|
+| 1 | Instructor | All four services up | `docker compose ps`: `db` healthy, `api`/`phone`/`grafana` running |
+| 2 | Instructor | API answers and logs | `curl -s localhost:5000/api/items`; a new row in `requests` |
+| 3 | Instructor | Read-only login exists | `docker compose exec db psql -U grafana_ro -d inventory -c "SELECT count(*) FROM requests;"` works |
+| 4 | Instructor | Reachable from the Wi-Fi | From a student PC: `Test-NetConnection <instructor-ip> -Port 8080` and `-Port 5432` succeed |
+| 5 | Instructor | Phones reach it | `http://<instructor-ip>:8080` opens on a phone |
+| 6 | Instructor | Projector dashboard | *Lab Inventory* follows the phones within 5 s |
+| 7 | Student | Grafana up | `http://<your-vm-nat-ip>:3000` opens |
+| 8 | Student | Data source | *Instructor DB* → **Save & test**: *Database Connection OK* |
+| 9 | Student | Six panels | Numbers match the projector |
+| 10 | Everyone | Flood visible | `ab …` → requests/sec and response time climb on every dashboard |
+| 11 | Everyone | Defence visible | rate limit on → 429s rise, response time flat on every dashboard |
 
 ## Troubleshooting
 
@@ -1234,6 +1368,13 @@ limit on, 429s rise and response time stays flat. Students can explain why.
 | Grafana panels say *No data* | Data source can't reach the DB, or time range too narrow | Inventory DB → **Save & test**; set range to **Last 15 minutes**; `docker compose restart grafana` |
 | Traffic panels empty but stock panels work | No requests logged yet | Click around the UI/phone, or run `loadtest.sh`; check `SELECT count(*) FROM requests;` |
 | Dashboard **Lab Inventory** isn't there | JSON error in `inventory.json` | `docker compose logs grafana \| grep -i dashboard` |
-| 429s never appear in step 9.3 | `limit_req` still commented, or phone not restarted | Remove the `#`, then `docker compose restart phone` |
+| 429s never appear in Part C3 | `limit_req` still commented, or phone not restarted | Remove the `#`, then `docker compose restart phone` |
 | Flood barely moves the graphs | Too few requests, or `ab` not installed (slow curl fallback) | `sudo apt-get install -y apache2-utils`; raise the numbers: `bash loadtest.sh <url> 5000 100` |
 | Grafana login fails with `C1sc0123` | The `grafana-data` volume kept an old password | `docker compose exec grafana grafana cli admin reset-admin-password C1sc0123` |
+| Student: *Save & test* fails, `connection refused` / timeout | The VM can't reach `<instructor-ip>:5432` | `timeout 3 bash -c "</dev/tcp/<instructor-ip>/5432"` on the VM; check step 8 (forwarding, firewall, Wi-Fi isolation) |
+| Student: *password authentication failed for user "grafana_ro"* | The login wasn't created (the database volume existed before) | Instructor: the one-line `CREATE ROLE grafana_ro …` in step 3.2 |
+| Student: *permission denied for table …* | A query touches a table other than `items` / `requests` | Use only the queries from B3 |
+| Student: panels empty but *Save & test* works | Time range or refresh | **Last 15 minutes**, refresh **5s**; send a few phone taps |
+| Student: `ab: command not found` | Apache Bench not installed | `sudo apt-get install -y apache2-utils` |
+| Student: `ab` says *apr_socket_recv: Connection reset* | Too many connections for the Wi-Fi | Lower it: `-c 20` |
+| Student dashboards don't match the projector | Different time range | Same range on both: **Last 15 minutes** |
