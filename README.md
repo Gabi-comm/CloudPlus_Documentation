@@ -4,7 +4,7 @@ Lab guides for the **Rivan Management Console** cloud course.
 
 | Guide | For | What it covers |
 |---|---|---|
-| [conf.md](conf.md) | Instructor, in class | Build the lab server on each classroom PC: VMware VM → Ubuntu → internet check → SecureCRT → setup scripts → Docker → console at `http://10.m.1.50` |
+| [conf.md](conf.md) | Instructor, in class | Build the lab server on each classroom PC: VMware VM → Ubuntu → internet check → SecureCRT → setup scripts → Docker → console at `http://10.m.1.50`. **Part 11:** VMs with a second (NAT) adapter, copied VMs, what to brief students, and a smoke test before Day 1 |
 | [day1_cloudinfra.md](day1_cloudinfra.md) | Students, Day 1 | Build the cloud topology step by step (VPC, subnets, IGW, route tables, security groups, EC2, RDS, S3, peering), with a check after every step. Ends with a final project: an HTML website designed with Gemini, deployed on EC2 with admin and user roles, backed up to S3 |
 | [homesetup.md](homesetup.md) | Students, at home | The same setup on your own PC or laptop, with your home network's IP |
 | [ddos_lab.md](ddos_lab.md) | Students, separate lab | **Not part of the Rivan Console setup; runs on its own Ubuntu machine.** PostgreSQL, Grafana, a Flask API and an nginx phone page in Docker. A PC UI and a phone remote add (POST), list (GET), update (PUT) and delete (DELETE) items; the API logs every call and Grafana shows stock and live traffic within 5 seconds. Ends with a DDoS demo: flood it with a load tester, then turn on an nginx rate limit and watch it absorb the burst |
