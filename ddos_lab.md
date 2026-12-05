@@ -1,28 +1,50 @@
-# DDoS lab: a live Grafana dashboard, a phone remote, and a flood-then-defend demo
+# DDoS lab: a shared target, everyone's Grafana, and a flood-then-defend demo
 
-> **A separate lab.** It isn't part of the Rivan Console setup and doesn't run on the Rivan
-> Console VM. Use its own machine: any Ubuntu 24.04 VM or server with internet and Docker.
+> **A separate lab.** It isn't part of the Rivan Console setup. The target app runs on the
+> instructor's own Ubuntu machine (a VM is fine).
 
-Students build a small **inventory app** and watch it in **Grafana**. A web UI
-and a **phone page** add (POST), list (GET), update (PUT) and remove (DELETE) items in a
-PostgreSQL table. The API writes one row to a `requests` table for **every** call, so Grafana
-shows not just the stock levels but the **live traffic**: requests per second, response time, and
-who is calling. At the end you generate a burst of traffic with a load-testing tool and watch the
-dashboard react — then turn on an nginx **rate limit** and watch it absorb the burst. That is the
-DDoS demo: see the flood, then defend against it, all on your own lab machine.
+**Who does what:**
 
-**You need:** an Ubuntu 24.04 machine (a VM is fine) with internet. If Docker isn't installed:
+| | Instructor | Students |
+|---|---|---|
+| Builds | The **target**: a small inventory app (PostgreSQL, Flask API, nginx phone page) and a Grafana for the projector. Part A | Their **own Grafana**, connected to the instructor's database, with panels they build by hand. Part B |
+| During the demo | Turns the rate limit on | Tap the phone remote, then **flood the target** with a load-testing tool. Part C |
+| Sees | The projector dashboard | The same traffic on **their own** dashboard |
 
-```bash
-curl -fsSL https://get.docker.com | sudo sh
-sudo usermod -aG docker $USER      # then log out and back in
+**How every student's Grafana shows the same flood:** Grafana doesn't receive the flood itself. The
+app writes **one row per request** into a `requests` table in its PostgreSQL database: time, method,
+status (200 or 429), caller and response time. Every Grafana in the room reads that **same table**
+every 5 seconds, using a read-only login. A phone tap or a flood from any student adds rows, and
+every dashboard shows it at once. When the instructor turns the rate limit on, the rows turn into
+`429`s on every dashboard too.
+
+```
+  Phones (taps) ──┐
+  Student floods ─┼── HTTP :8080 ──▶  INSTRUCTOR MACHINE
+                  │                   nginx :8080 ─▶ Flask API ─▶ PostgreSQL :5432
+                  │                                  (1 row per request)    ▲
+                  │                                                         │ read-only
+     ┌────────────┴──────────┬──────────────────────┬──────────────────────┤ every 5 s
+ Student 1's Grafana   Student 2's Grafana   …   Instructor's Grafana (projector)
 ```
 
-For the phone part, the phones must be able to reach the machine's address (same network, e.g.
-the machine bridged to the same Wi-Fi or LAN as the phones). Test it with `http://<vm-ip>:8080`
-from a phone once step 7 is done.
+> The flood is **HTTP requests** (Apache Bench), not `ping`. A normal ping never reaches the app,
+> so it would never show up in Grafana. Real attacks on web apps work the same way: they flood
+> the app with requests.
 
-**Time:** about 75 minutes.
+**It works when everyone is on the same Wi-Fi (or LAN), provided that:**
+
+| Requirement | Why |
+|---|---|
+| The Wi-Fi lets devices reach each other (no *client isolation*) | Students' Grafana and load tests talk to the instructor machine directly |
+| The instructor machine is reachable on **8080** (the app) and **5432** (the database) | Load tests and phones use 8080; every Grafana reads 5432 |
+| Its firewall allows those ports | On the instructor laptop Windows Firewall is off; on others, allow 8080 and 5432 |
+| Each student's Grafana runs where it can reach the instructor's IP | A Docker container on the student's VM (Part B) goes out through VMware NAT to the Wi-Fi: fine |
+
+Part A step 8 shows how to make the instructor machine reachable and test all of this from one
+student PC before class.
+
+**Time:** instructor ~45 minutes (before class); students ~40 minutes in class.
 
 ---
 
@@ -30,15 +52,16 @@ from a phone once step 7 is done.
 
 | Item | Value |
 |---|---|
-| Machine address (`<vm-ip>` below) | the lab machine's IP (`ip -br a`), the one phones and PCs can reach |
-| Project folder | `~/inventory-lab` |
-| Inventory UI (PC) | `http://<vm-ip>:5000` |
-| **Phone remote** | `http://<vm-ip>:8080` |
-| Grafana | `http://<vm-ip>:3000`, user **`admin`**, password **`C1sc0123`** |
-| Database | PostgreSQL 16, database `inventory`, user `lab`, password `labpass` (only reachable inside Docker) |
+| Instructor address (`<instructor-ip>` below) | the instructor machine's address **on the Wi-Fi** (Part A step 8) |
+| Project folder (instructor) | `~/inventory-lab` |
+| Phone remote | `http://<instructor-ip>:8080` |
+| Instructor's Grafana | `http://<instructor-ip>:3000` (or the forwarded port, step 8), `admin` / `C1sc0123` |
+| Database for students' Grafana | `<instructor-ip>:5432`, database `inventory`, user **`grafana_ro`**, password **`readonly`** (read-only) |
+| Database owner (instructor only) | user `lab`, password `labpass` |
+| Student's own Grafana | `http://<student-vm-nat-ip>:3000`, `admin` / `C1sc0123` |
 
 ```
- PC browser  :5000 ───┐                 Lab machine (Docker, ~/inventory-lab)
+ PC browser  :5000 ───┐                 Instructor machine (Docker, ~/inventory-lab)
  Phone       :8080 ───┤   GET/POST/     ┌──────────────────────────────────────────────┐
                       ├── PUT/DELETE ──▶│ phone  nginx :8080 ─┐                          │
                       │                 │                     ▼                          │
@@ -58,9 +81,22 @@ from a phone once step 7 is done.
 | any of the above | — | `INSERT INTO requests …` | requests/sec and response-time panels move |
 
 > **Talk point:** the app and Grafana never talk to each other. They share one database. The app
-> writes (stock *and* a log of every request); the dashboard reads. That's how most monitoring works.
+> writes (stock *and* a log of every request); the dashboards read. That's how most monitoring works.
 
 ---
+
+# Part A. Instructor: the target app (before class)
+
+**You need:** an Ubuntu 24.04 machine (a VM on the instructor laptop is fine) with internet. If
+Docker isn't installed:
+
+```bash
+curl -fsSL https://get.docker.com | sudo sh
+sudo usermod -aG docker $USER      # then log out and back in
+```
+
+Steps 1 to 7 build the app; step 8 makes it reachable from the Wi-Fi; step 9 is the projector
+dashboard.
 
 ## 1. Check the VM
 
@@ -132,6 +168,8 @@ services:
     volumes:
       - dbdata:/var/lib/postgresql/data
       - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    ports:
+      - "5432:5432"         # students' Grafana reads the database here (read-only login)
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U lab -d inventory"]
       interval: 5s
@@ -183,14 +221,22 @@ volumes:
   grafana-data:
 ```
 
-The database has no `ports:` line on purpose: only the `api` and `grafana` containers reach it, by
-the name `db`. The API's port 5000 is published so you can test it directly; the phone goes through
-nginx on 8080.
+The database's port **5432** is published so the **students' Grafana** can read it. They log in as
+`grafana_ro`, which can only read (step 3.2). The `api` and the instructor's `grafana` reach it
+inside Docker by the name `db`. The API's port 5000 is published so you can test it directly; the
+phones and the load tests go through nginx on 8080.
 
 ### 3.2 `db/init.sql`
 
 PostgreSQL runs this once, the first time the `dbdata` volume is empty. It creates **two** tables:
-`items` (the stock) and `requests` (one row per API call — the traffic the dashboard graphs).
+`items` (the stock) and `requests` (one row per API call — the traffic the dashboard graphs), and
+the read-only login **`grafana_ro`** / **`readonly`** for the students. It can `SELECT` from the two
+tables; inserts, deletes, drops and new tables are refused, so no Grafana query can change the
+instructor's data.
+
+> Already ran the stack before this line existed? `init.sql` only runs on an empty volume, so add
+> the login by hand once:
+> `docker compose exec db psql -U lab -d inventory -c "CREATE ROLE grafana_ro LOGIN PASSWORD 'readonly'; GRANT CONNECT ON DATABASE inventory TO grafana_ro; GRANT USAGE ON SCHEMA public TO grafana_ro; GRANT SELECT ON items, requests TO grafana_ro;"`
 
 ```bash
 nano db/init.sql
@@ -218,6 +264,12 @@ CREATE TABLE IF NOT EXISTS requests (
     duration_ms INTEGER     NOT NULL
 );
 CREATE INDEX IF NOT EXISTS requests_ts_idx ON requests (ts);
+
+-- Read-only login for the students' Grafana: can read the two tables, nothing else.
+CREATE ROLE grafana_ro LOGIN PASSWORD 'readonly';
+GRANT CONNECT ON DATABASE inventory TO grafana_ro;
+GRANT USAGE ON SCHEMA public TO grafana_ro;
+GRANT SELECT ON items, requests TO grafana_ro;
 
 INSERT INTO items (name, category, quantity) VALUES
     ('Catalyst 2960 switch', 'network', 4),
