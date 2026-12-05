@@ -4,6 +4,7 @@ Lab guides for the **Rivan Management Console** cloud course.
 
 | Guide | For | What it covers |
 |---|---|---|
+| **[golden_vm.md](golden_vm.md)** | **Instructor: build once, copy everywhere** | Rebuild the Rivan Console VM exactly as configured (Bridged `10.m.1.50` + NAT internet), zip it, and set up every PC from the zip: VMware settings, per-PC number, checks, student notes, daily use, troubleshooting |
 | [conf.md](conf.md) | Instructor, in class | Build the lab server on each classroom PC: VMware VM → Ubuntu → internet check → SecureCRT → setup scripts → Docker → console at `http://10.m.1.50`. **Part 11:** VMs with a second (NAT) adapter, copied VMs, what to brief students, and a smoke test before Day 1 |
 | [day1_cloudinfra.md](day1_cloudinfra.md) | Students, Day 1 | Build the cloud topology step by step (VPC, subnets, IGW, route tables, security groups, EC2, RDS, S3, peering), with a check after every step. Ends with a final project: an HTML website designed with Gemini, deployed on EC2 with admin and user roles, backed up to S3 |
 | [homesetup.md](homesetup.md) | Students, at home | The same setup on your own PC or laptop, with your home network's IP |
