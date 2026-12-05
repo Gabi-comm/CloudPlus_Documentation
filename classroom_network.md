@@ -17,7 +17,7 @@ shared network that ties every VM together.
 | Wired adapter name | **TUNAY** (Intel I219-LM) | the "Tunay na LAN" the VMs bridge to |
 | Wired IP | **10.12.1.10/24** | this laptop is monitor **m = 12** |
 | Wired gateway | 10.12.1.4 | the classroom router |
-| Wired DNS | 8.8.8.8, 1.1.1.1 | was `127.0.0.1`; fixed (Part 2) |
+| Wired DNS | 127.0.0.1 | the laptop's own Windows DNS Server; keep it (Part 2) |
 | Wi-Fi adapter | **WIFI** (Realtek) | 192.168.1.5/24, gateway 192.168.1.1 — the internet uplink |
 | VMware bridge (VMnet0) | must be pinned to **TUNAY** | Part 3 |
 | Student VM (PC m) | `10.m.1.50` | e.g. PC 12 → 10.12.1.50 |
@@ -39,16 +39,23 @@ all `10.x` traffic out TUNAY, and everything else goes out Wi-Fi.
 
 ---
 
-## 2. Fix the wired DNS (once)
+## 2. Wired DNS: keep `127.0.0.1` (don't change it)
 
-This laptop's TUNAY adapter had DNS set to `127.0.0.1`, which only works while a local resolver
-is running. Point it at public DNS so name lookups work whenever the wired LAN has internet:
+TUNAY's DNS is `127.0.0.1` **on purpose**. This laptop runs the **Windows DNS Server** service,
+which answers on port 53 on every adapter (`127.0.0.1`, `10.12.1.10`, `192.168.1.5`, the VMnets).
+Pointing the adapter at itself makes the laptop use its own DNS server. Leave it alone.
+
+Check that it's working:
 
 ```powershell
-Set-DnsClientServerAddress -InterfaceAlias 'TUNAY' -ServerAddresses 8.8.8.8,1.1.1.1
+Get-Service DNS                                        # Status: Running
+Resolve-DnsName github.com -Server 127.0.0.1 -Type A   # returns an address
 ```
 
-Leave the IP (`10.12.1.10`), prefix (`/24`) and gateway (`10.12.1.4`) as they are. They are set
+If the DNS service is ever stopped or removed, `127.0.0.1` stops working. Start the service again
+(`Start-Service DNS`) rather than changing the adapter.
+
+Also leave the IP (`10.12.1.10`), prefix (`/24`) and gateway (`10.12.1.4`) as they are. They are set
 statically and the `10.0.0.0/8` route to the classroom LAN is already persistent.
 
 > Keeping the IP: this laptop is **m = 12**, so if you ever run a demo VM on it, use `10.12.1.50`,
