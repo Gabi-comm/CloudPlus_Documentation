@@ -475,6 +475,149 @@ On the student's PC, open **`http://10.m.1.50`** (for example `http://10.1.1.50`
 
 ---
 
+## 11. Before Day 1: fix and brief (VMs with a NAT adapter)
+
+Use this part when the VMs have **two adapters**: adapter 1 **Bridged** (`10.m.1.50`, the classroom
+LAN) and adapter 2 **NAT** (internet through the PC's own connection), and the PCs' Windows have no
+`10.m.1.x` address. The whole Day 1 topology lives inside each student's own VM, so it doesn't need
+the classroom router; it needs these three things right.
+
+### 11.1 Every VM: internet on the NAT adapter (fix)
+
+`rivan-configure.sh` expects one adapter. With two, it puts `10.m.1.50` on the **NAT** adapter
+(`ens34`) and the VM loses internet. EC2 `apt-get install nginx`, the AWS CLI and Docker pulls then
+fail. Check on every VM:
+
+```bash
+ip -br a            # ens33 10.m.1.50/24, ens34 a NAT address (e.g. 192.168.x.x)
+ping -c 2 8.8.8.8   # must reply
+```
+
+If `ens34` shows `10.m.1.50` (or `ens33` has no IPv4), fix it on the **VMware console** (not
+SecureCRT). Change `M` to the PC's number:
+
+```bash
+M=1
+sudo tee /etc/netplan/60-rivan.yaml >/dev/null <<EOF
+network:
+  version: 2
+  ethernets:
+    ens33:
+      dhcp4: false
+      addresses: [10.$M.1.50/24]
+      routes:
+        - to: 10.0.0.0/8
+          via: 10.$M.1.4
+      nameservers:
+        addresses: [8.8.8.8, 1.1.1.1]
+    ens34:
+      dhcp4: true
+      dhcp4-overrides:
+        route-metric: 100
+EOF
+sudo chmod 600 /etc/netplan/60-rivan.yaml
+sudo ip addr flush dev ens34
+sudo netplan apply
+```
+
+Run the two checks again. `Failed to reload network settings … Falling back to a hard restart`
+from `netplan apply` is harmless.
+
+| Problem | Fix |
+|---|---|
+| `ens33` is **DOWN** / NO-CARRIER | VM → Settings → Network Adapter: **Connected**, untick *Replicate physical network connection state*. Virtual Network Editor → VMnet0 → **Bridged to** the PC's wired adapter (not *Automatic*). PC cable plugged in |
+| `ens33` UP but no address | `sudo netplan apply` again |
+| Copied VM still says `rivan-12` | Rename it: [11.5](#115-copied-vms-rename-each-one) |
+
+### 11.2 Students use the VM's NAT address (brief)
+
+The student's PC reaches its own VM only at the **NAT address** (`ens34` in `ip -br a`), not at
+`10.m.1.50`. Write it on the monitor. Everywhere Day 1 says `10.m.1.50`, the student types the NAT
+address instead:
+
+| Day 1 says | Student uses |
+|---|---|
+| Console `http://10.m.1.50` | `http://<nat-ip>` |
+| Mailpit `http://10.m.1.50:8025` | `http://<nat-ip>:8025` |
+| SecureCRT to the VM `10.m.1.50` | `<nat-ip>`, port 22 |
+| EC2 SSH `ssh -i student<m>-key.pem ubuntu@10.m.1.50 -p 22xxx` | `ssh -i student<m>-key.pem ubuntu@<nat-ip> -p 22xxx` |
+| EC2 website `http://10.m.1.50:22yyy` | `http://<nat-ip>:22yyy` |
+
+The console keeps **showing** `10.m.1.50` as the instance's public address and on the sign-up
+page's Mailpit link. That's expected: keep the port it shows and swap in the NAT address.
+
+> If the NAT address changes (after a long shutdown), check `ip -br a` again.
+
+### 11.3 "SSH 22 from my IP/32" (brief)
+
+The console has no *My IP* button, and the student's "my IP" is **not** their Wi-Fi address. The EC2
+instance sees the SSH connection coming from the PC's **VMware NAT adapter**:
+
+```powershell
+ipconfig      # "Ethernet adapter VMware Network Adapter VMnet8" → IPv4 Address, e.g. 192.168.150.1
+```
+
+In **web-sg**, the SSH rule's source is that address with `/32`, e.g. `192.168.150.1/32`.
+
+If SSH to the instance times out, add `0.0.0.0/0` for port 22 for a moment. If it then works, the
+`/32` address was wrong: check `ipconfig` again and fix the rule.
+
+### 11.4 VM memory
+
+The console, one EC2 instance and one MySQL database run at the same time in the VM. **4 GB** works
+but is tight (slow builds, databases that take long to become *Available*). Give the VM **6 to
+8 GB** if the PC has 16 GB: shut the VM down → VM → Settings → Memory.
+
+### 11.5 Copied VMs: rename each one
+
+If the VM was built once and copied (zip or OVA) to the other PCs, every copy starts as `rivan-12`
+with `10.12.1.50`. When VMware asks, answer **I Copied It**. Then log in on the VMware console, set
+`M` and paste:
+
+```bash
+M=1        # this PC's number
+
+sudo hostnamectl set-hostname rivan-$M
+sudo sed -i "s/^127\.0\.1\.1 .*/127.0.1.1 rivan-$M/" /etc/hosts
+sudo sed -i -e "s/10\.12\.1\.50/10.$M.1.50/" -e "s/10\.12\.1\.4$/10.$M.1.4/" /etc/netplan/60-rivan.yaml
+sudo netplan apply
+
+sed -i -e "s/10\.12\.1\.50/10.$M.1.50/g" -e "s/monitor 12/monitor $M/" ~/rivan.env
+cp ~/rivan.env ~/Rivan-Management-Console/.env
+cd ~/Rivan-Management-Console && docker compose up -d
+
+sudo rm -f /etc/machine-id && sudo systemd-machine-id-setup
+sudo reboot
+```
+
+Then do the checks in 11.1. Accounts created on the original VM come along in every copy.
+
+> **Zip only a powered-off VM.** Run `sudo poweroff` (not *Suspend*), close VMware, and leave out
+> the `*.vmx.lck` folder. A zip made while the VM is open gives *Cannot open the disk … or one of the
+> snapshot disks it depends on* on the other PC.
+
+### 11.6 Smoke test (instructor, 10 minutes, on one VM)
+
+Before class, run the Day 1 path once on one VM. Every line must work:
+
+| # | Do | Works when |
+|---|---|---|
+| 1 | Sign up, code from Mailpit, sign in | Console home in **ap-southeast-1** |
+| 2 | VPC + 3 subnets (1a public, 1a/1b private) | All three listed |
+| 3 | IGW → attach → `public-rt` with `0.0.0.0/0 → igw`, associate the public subnet | Both routes **Active** |
+| 4 | web-sg (22 from `<VMnet8-ip>/32`, 80 from `0.0.0.0/0`), db-sg (3306 from **web-sg**) | Rules saved |
+| 5 | Key pair, launch the web instance: Ubuntu 24.04, t3.micro, public subnet, public IP on | **Running**, port 22xxx shown |
+| 6 | `ssh -i key.pem ubuntu@<nat-ip> -p 22xxx`, then `sudo apt-get update` | Logged in, apt downloads |
+| 7 | DB subnet group + MySQL 8.4 db.t3.micro, Public access **No**, db-sg | **Available** |
+| 8 | From the instance: `mysql -h <endpoint> -u admin -p -e "SELECT VERSION();"` | Prints `8.4.x` |
+| 9 | S3 bucket (Block public access on), upload `hello.txt` | Object listed |
+| 10 | Access key, then on the instance `aws configure` and `aws s3 ls` | Bucket listed |
+| 11 | VPC → Endpoints → S3 **Gateway** on `public-rt` | A `pl-… → vpce-…` route appears |
+
+Then delete everything in the order of Day 1's *Cleanup*.
+
+---
+
 ## Instructor checklist
 
 | # | Check | How |
