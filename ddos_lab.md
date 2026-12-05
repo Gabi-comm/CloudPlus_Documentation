@@ -1,15 +1,26 @@
-# Grafana lab: a live dashboard, a phone remote, and a traffic (DDoS) demo
+# DDoS lab: a live Grafana dashboard, a phone remote, and a flood-then-defend demo
 
-Students build a small **inventory app** on their Rivan VM and watch it in **Grafana**. A web UI
+> **A separate lab.** It isn't part of the Rivan Console setup and doesn't run on the Rivan
+> Console VM. Use its own machine: any Ubuntu 24.04 VM or server with internet and Docker.
+
+Students build a small **inventory app** and watch it in **Grafana**. A web UI
 and a **phone page** add (POST), list (GET), update (PUT) and remove (DELETE) items in a
 PostgreSQL table. The API writes one row to a `requests` table for **every** call, so Grafana
 shows not just the stock levels but the **live traffic**: requests per second, response time, and
 who is calling. At the end you generate a burst of traffic with a load-testing tool and watch the
 dashboard react — then turn on an nginx **rate limit** and watch it absorb the burst. That is the
-DDoS demo: see the flood, then defend against it, all on your own lab VM.
+DDoS demo: see the flood, then defend against it, all on your own lab machine.
 
-Do this after [conf.md](conf.md) (or [homesetup.md](homesetup.md)): the VM must have internet and
-Docker. For the phone part, phones must reach the VM — see [classroom_network.md](classroom_network.md).
+**You need:** an Ubuntu 24.04 machine (a VM is fine) with internet. If Docker isn't installed:
+
+```bash
+curl -fsSL https://get.docker.com | sudo sh
+sudo usermod -aG docker $USER      # then log out and back in
+```
+
+For the phone part, the phones must be able to reach the machine's address (same network, e.g.
+the machine bridged to the same Wi-Fi or LAN as the phones). Test it with `http://<vm-ip>:8080`
+from a phone once step 7 is done.
 
 **Time:** about 75 minutes.
 
@@ -19,7 +30,7 @@ Docker. For the phone part, phones must reach the VM — see [classroom_network.
 
 | Item | Value |
 |---|---|
-| VM address (`<vm-ip>` below) | `10.m.1.50` (the VM's Bridged adapter; its NAT adapter is only for internet) |
+| Machine address (`<vm-ip>` below) | the lab machine's IP (`ip -br a`), the one phones and PCs can reach |
 | Project folder | `~/inventory-lab` |
 | Inventory UI (PC) | `http://<vm-ip>:5000` |
 | **Phone remote** | `http://<vm-ip>:8080` |
@@ -27,7 +38,7 @@ Docker. For the phone part, phones must reach the VM — see [classroom_network.
 | Database | PostgreSQL 16, database `inventory`, user `lab`, password `labpass` (only reachable inside Docker) |
 
 ```
- PC browser  :5000 ───┐                 Rivan VM (Docker, ~/inventory-lab)
+ PC browser  :5000 ───┐                 Lab machine (Docker, ~/inventory-lab)
  Phone       :8080 ───┤   GET/POST/     ┌──────────────────────────────────────────────┐
                       ├── PUT/DELETE ──▶│ phone  nginx :8080 ─┐                          │
                       │                 │                     ▼                          │
@@ -64,8 +75,8 @@ sudo ss -tlnp | grep -E ':(3000|5000|8080) '     # no output = all three ports a
 
 | Result | Fix |
 |---|---|
-| `ping` fails | Fix the network first: [conf.md Part 3](conf.md#3-check-the-network-from-the-vm) |
-| `docker: command not found` | Run `sudo bash rivan-install.sh` again (conf.md Part 6) |
+| `ping` fails | Fix the machine's network first: `ip -br a`, `ip route` |
+| `docker: command not found` | Install Docker (see *You need* at the top) |
 | `permission denied ... docker.sock` | `exit` and reconnect, so the docker group applies |
 | A line for port 3000, 5000 or 8080 | Something already uses it. `docker ps` shows what. Stop it, or change the **left** port number in step 3 |
 
@@ -978,8 +989,8 @@ Put two windows side by side — the UI at `http://<vm-ip>:5000` and the dashboa
 
 ### 8.3 Bring in the phones
 
-Make sure phones can reach the VM — see [classroom_network.md Part 5](classroom_network.md#5-phones-reaching-the-vms).
-On each phone, open **`http://<vm-ip>:8080`** (e.g. `http://10.12.1.50:8080`), type a name, and tap
+Phones must be on a network that reaches the lab machine (see *You need* at the top).
+On each phone, open **`http://<vm-ip>:8080`**, type a name, and tap
 the buttons. Each tap is a GET / POST / PUT / DELETE that shows on the dashboard within 5 seconds,
 and the phone's name appears in **Top callers**.
 
@@ -1026,7 +1037,7 @@ nano loadtest.sh
 # it only at your own lab VM.
 #
 #   bash loadtest.sh [url] [total_requests] [concurrency]
-#   bash loadtest.sh http://10.12.1.50:8080/api/items 2000 50
+#   bash loadtest.sh http://192.168.1.50:8080/api/items 2000 50
 set -euo pipefail
 
 URL="${1:-http://localhost:8080/api/items}"
@@ -1162,9 +1173,9 @@ limit on, 429s rise and response time stays flat. Students can explain why.
 
 | Problem | Cause | Fix |
 |---|---|---|
-| `docker compose up` stops at *pull access denied* or *timeout* | No internet on the VM | `ping -c 3 google.com`; fix the VM's NAT adapter ([conf.md Part 3](conf.md#3-check-the-network-from-the-vm)) |
+| `docker compose up` stops at *pull access denied* or *timeout* | No internet on the VM | `ping -c 3 google.com`; fix the machine's network (`ip route` must show a default route) |
 | *port is already allocated* | Port 3000, 5000 or 8080 in use | `docker ps` to find it, or change the left port in `docker-compose.yml` |
-| Browser/phone can't open `:5000`/`:8080`/`:3000`, but `curl localhost` works on the VM | Wrong address, or the device can't reach the VM | Use the VM's `10.m.1.50` address (`ip -br a`), not its NAT address. Phones: [classroom_network.md Part 5](classroom_network.md#5-phones-reaching-the-vms) |
+| Browser/phone can't open `:5000`/`:8080`/`:3000`, but `curl localhost` works on the VM | Wrong address, or the device can't reach the VM | Use the machine's own address (`ip -br a`). Phones must be on a network that reaches it; a VM behind VMware NAT isn't reachable from phones, so bridge it instead |
 | Phone page loads but buttons show *failed* | nginx can't reach the API | `docker compose logs phone`; check `proxy_pass http://api:5000` and that `api` is running |
 | `api` keeps restarting | A typo in `app.py` | `docker compose logs api` shows the Python error and line |
 | UI shows nothing, `/api/items` returns 500 | Tables missing: `init.sql` only runs on an empty volume | Fix `db/init.sql`, then `docker compose down -v && docker compose up -d` (deletes data) |
