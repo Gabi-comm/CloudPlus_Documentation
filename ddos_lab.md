@@ -2,23 +2,26 @@
 
 > **A separate lab.** It isn't part of the Rivan Console setup and doesn't run on the Rivan Console
 > VM. Each student uses a second VM, **`DDoS-Lab-m`** at **`10.m.1.150`**, and their own
-> **Access Point**.
+> **Access Point** (Cisco Aironet 2700) at **`10.m.1.200`**.
 
-Every student builds the whole lab on their own VM: a small inventory app, its database, a phone
-page, a **ping logger** and **Grafana**. Their Access Point makes a Wi-Fi network. Phones join it,
-open the phone remote, tap **GET / POST / PUT / DELETE** and **ping** the VM, and every tap and
-ping shows up on that student's Grafana within 5 seconds. Then the student floods the app, watches
-the dashboard react, and turns on the defences.
+The **mobile app comes prebuilt**: a small inventory API, its database, the phone remote and a
+**ping logger**, packed in one folder that the student copies to their VM and starts. Their Access
+Point makes a Wi-Fi network. Phones join it, open the phone remote, tap **GET / POST / PUT /
+DELETE** and **ping** the VM, and every tap and ping lands in the database.
+
+The student then builds **Grafana from scratch**: adds it to the stack, connects it to the
+database and builds the dashboard panel by panel, so every tap and ping shows up within 5 seconds.
+Finally the student floods the app, watches the dashboard react, and turns on the defences.
 
 ```
             Classroom switch (lab LAN, 10.m.1.x)
                │                              │
-         PC m (wired)                 Access Point m: WAN port 10.m.1.200
-               │                              │
-           VMware                             │ Wi-Fi "Rivan-Lab-m" (192.168.x.x, from the AP)
+         PC m (wired)                 Access Point m: Cisco Aironet 2700 (a bridge)
+               │                        BVI1 10.m.1.200 · hands out 10.m.1.100–149
+           VMware                             │ Wi-Fi "Rivan-Lab-m"
              DDoS-Lab-m VM                    │
-               ens33 Bridged 10.m.1.150 ◀─────┴── phones: HTTP :8080 (taps), ping
-               ens34 NAT     internet (installs only)
+               Bridged 10.m.1.150 ◀───────────┴── phones 10.m.1.100–149: HTTP :8080 (taps), ping
+               NAT     internet (installs only)
                Docker: db · api · phone (nginx :8080) · pinglog · grafana :3000
 ```
 
@@ -30,17 +33,26 @@ the dashboard react, and turns on the defences.
 | Pings `10.m.1.150` | the VM itself; the **ping logger** sees it | one row in `requests` with method **PING** |
 | (Grafana) | reads `requests` and `items` every 5 seconds | the panels move |
 
-> **Why the Access Point's WAN port, not a LAN port.** Every student's AP hands out addresses
-> (DHCP) on its own Wi-Fi. If its **LAN** port were in the shared switch, twelve APs would hand out
-> addresses on the same wire and fight. With the **WAN / Internet** port in the switch, each AP's
-> Wi-Fi stays its own small network, and phones reach the VM through the AP.
+> **The AP is a bridge, not a router.** Its Wi-Fi and its cable are one network. Phones get an
+> address from the AP (`10.m.1.100`–`.149`), on the same network as the VM (`10.m.1.150`), and talk
+> to it directly. Each phone keeps its own address, so Grafana's *Top callers* shows every phone
+> separately, pings included. The phone remote also asks each phone for a **name**.
 
-> Because phones go through the AP, the VM sees all of them coming from the AP's address
-> (`10.m.1.200`). The phone remote asks each phone for a **name**, so Grafana's *Top callers* still
-> tells them apart. Pings have no name: they show as `10.m.1.200`.
+> **One AP per network.** Each AP runs a DHCP server on the wire it's plugged into. If several
+> students' APs sit on the same switch network (same VLAN), a phone can get its address from the
+> wrong AP (say `10.7.1.120` while on `Rivan-Lab-3`) and then can't reach its VM. Before running the
+> lab with every AP on, ask whoever manages the switches to put each student's **PC port and AP
+> port in their own VLAN**. Until then, test one AP at a time.
 
-**Time:** about 30 minutes for the AP and the VM, 60 minutes to build the lab, 20 minutes for the
-demo.
+**Time:** about 30 minutes for the AP and the VM, 15 minutes to start the prebuilt app, 45 minutes
+to build Grafana, 20 minutes for the demo.
+
+| Part | Who | What |
+|---|---|---|
+| A | Student | The Access Point and the VM |
+| B | **Prebuilt** | Copy the mobile app to the VM, start it, test it with a phone |
+| C | Student, from scratch | Grafana: add it, connect the database, build the dashboard |
+| D | Everyone | The demo: normal traffic, HTTP flood, ping flood, the defences |
 
 ---
 
@@ -49,13 +61,14 @@ demo.
 | Item | Value (PC number `m`) | PC 1 |
 |---|---|---|
 | Lab VM | `DDoS-Lab-m`, user `rivan`, password `C1sc0123` | `DDoS-Lab-1` |
-| VM address on the lab LAN (`ens33`) | `10.m.1.150` | `10.1.1.150` |
-| Access Point WAN address | `10.m.1.200` | `10.1.1.200` |
-| Access Point Wi-Fi | `Rivan-Lab-m`, a password you choose | `Rivan-Lab-1` |
+| VM address on the lab LAN (Bridged adapter) | `10.m.1.150` | `10.1.1.150` |
+| Access Point | Cisco Aironet 2700 (autonomous), `BVI1` `10.m.1.200` | `10.1.1.200` |
+| Access Point Wi-Fi | `Rivan-Lab-m`, WPA2 password `RivanLab123` (or your own, 8+ characters) | `Rivan-Lab-1` |
+| Phone addresses (from the AP) | `10.m.1.100` to `10.m.1.149` | `10.1.1.100`–`.149` |
 | Phone remote (from phones) | `http://10.m.1.150:8080` | `http://10.1.1.150:8080` |
-| Grafana (from phones) | `http://10.m.1.150:3000`, `admin` / `C1sc0123` | |
-| From the student's own PC | the VM's **NAT address** (`ens34`): `http://<nat-ip>:3000`, `:5000`, `:8080` | |
-| Project folder | `~/inventory-lab` | |
+| Grafana (from phones), after Part C | `http://10.m.1.150:3000`, `admin` / `admin` at first sign-in, then set `C1sc0123` | |
+| From the student's own PC | the VM's **NAT address** (NAT adapter): `http://<nat-ip>:3000`, `:5000`, `:8080` | |
+| Project folder | `~/inventory-lab` (from `ddos_lab_files/inventory-lab.tar.gz`) | |
 | Database | PostgreSQL 16, `inventory`, user `lab` / `labpass`, only reachable on the VM | |
 
 The PC's own browser can't open `10.m.1.150` (Windows has no address on the lab LAN), so on the PC
@@ -67,27 +80,137 @@ use the VM's NAT address. Phones use `10.m.1.150`.
 
 ## A1. Set up the Access Point (once per student)
 
-Any home Wi-Fi router works. Its admin page is usually `http://192.168.0.1` or `http://192.168.1.1`
-(printed on its label). Connect to it first with its default Wi-Fi or a cable to a **LAN** port.
+The classroom APs are **Cisco Aironet 2700** in **autonomous** (stand-alone) mode. It isn't a home
+router: there is no WAN port, no *Router mode* and no admin page on a sticker. It's a **bridge**:
+whatever joins its Wi-Fi lands on the network its cable is plugged into. You set it up over the
+**console cable**, like a switch.
 
-| Setting | Value |
+### A1.1 Cable it and find it
+
+1. Plug the AP's Ethernet port (**GigabitEthernet0**, PoE) into the classroom switch, on the
+   **same switch as PC m**. The PoE switch powers it; wait about 2 minutes for it to boot.
+2. Optional, from the switch's console: `show cdp neighbors` lists it, e.g.
+
+   ```
+   Device ID   Local Intrfce   Holdtme   Capability   Platform    Port ID
+   ap          Fas 0/3         148       T B I        AIR-SAP27   Gig 0
+   ```
+
+   `AIR-SAP…` means **autonomous** (good). `AIR-CAP…` means *lightweight*: it only works with a
+   Cisco Wireless LAN Controller and can't be used on its own until the autonomous image is loaded.
+
+### A1.2 Console into the AP (not the switch)
+
+1. Move the blue console cable to the AP's own **CONSOLE** port (RJ-45, next to the Ethernet port).
+2. SecureCRT → **Serial**, the USB-serial COM port (Device Manager → Ports), **9600**, 8-N-1, no flow
+   control. Press **Enter**.
+3. Log in. A factory-default AP uses `Cisco` / enable `Cisco`; otherwise ask whoever set it up.
+4. **Check the prompt:** it must say **`ap>`** or **`ap#`**. If it says `Switch#`, the cable is in the
+   switch: stop, and undo anything you typed (`hostname Switch` if you renamed it, no `write memory`).
+
+### A1.3 Look before you change anything
+
+```
+enable
+show ip interface brief
+show running-config | section dot11 ssid
+show running-config | section interface Dot11Radio
+show running-config | include ip dhcp|default-gateway
+```
+
+A fresh classroom AP typically shows a management address on `BVI1` (e.g. `10.12.10.3`), both
+`Dot11Radio` interfaces **administratively down**, and no SSID or DHCP lines. That's what the next
+step fills in.
+
+### A1.4 Configure it
+
+Paste at the `ap#` prompt. Change `1` to your PC number everywhere (`10.1.1.x`, `Rivan-Lab-1`) and,
+if you like, the Wi-Fi password:
+
+```
+configure terminal
+interface BVI1
+ ip address 10.1.1.200 255.255.255.0
+exit
+ip dhcp excluded-address 10.1.1.1 10.1.1.99
+ip dhcp excluded-address 10.1.1.150 10.1.1.254
+ip dhcp pool PHONES
+ network 10.1.1.0 255.255.255.0
+ default-router 10.1.1.200
+ dns-server 8.8.8.8
+exit
+dot11 ssid Rivan-Lab-1
+ authentication open
+ authentication key-management wpa version 2
+ wpa-psk ascii 0 RivanLab123
+ guest-mode
+exit
+interface Dot11Radio0
+ encryption mode ciphers aes-ccm
+ ssid Rivan-Lab-1
+ no shutdown
+exit
+interface Dot11Radio1
+ encryption mode ciphers aes-ccm
+ ssid Rivan-Lab-1
+ no shutdown
+end
+```
+
+| Line | Why |
 |---|---|
-| Operation mode | **Router** (not *Access Point / Bridge* mode) |
-| **WAN / Internet** connection type | **Static IP** |
-| WAN IP address | `10.m.1.200` |
-| Subnet mask | `255.255.255.0` |
-| Default gateway | `10.m.1.4` (or leave empty if it allows) |
-| DNS | `8.8.8.8` |
-| Wi-Fi name (SSID) | `Rivan-Lab-m` |
-| Wi-Fi security | WPA2, a password you write on the board |
-| LAN DHCP server | **On** (the default; phones get `192.168.x.x` addresses from it) |
+| `ip address 10.m.1.200` on `BVI1` | The AP's own address. It **replaces** the old management address while this config is running. The AP's DHCP server only serves the subnet of its own interface, so it must be on `10.m.1.x` |
+| `excluded-address` ×2 + `pool PHONES` | Phones get `10.m.1.100`–`.149`; the VM (`.150`) and the AP (`.200`) are never handed out |
+| `dot11 ssid` … `guest-mode` | The Wi-Fi name, WPA2 password, and broadcast the name |
+| `Dot11Radio0` / `Dot11Radio1` | 2.4 GHz and 5 GHz: AES encryption, the SSID, and switch the radio on |
 
-Save, then plug a cable from the AP's **WAN / Internet** port (often a different colour) into a
-port on the **classroom switch**. Never plug its LAN ports into the switch.
+**Messages you'll see (normal):** `%DOT11-5-EXPECTED_RADIO_RESET`, `%DOT11-6-FREQ_SCAN … Scanning
+frequencies for 27 seconds`, `%DOT11-6-FREQ_USED … frequency 5745 selected`, and the radios going
+down/up once. Wait about 30 seconds for the 2.4 GHz scan to finish.
 
-The AP has no internet. That's expected: phones may show *No internet* or *Connected, without
-internet* on this Wi-Fi. Tell them to **stay connected** anyway (on Android, tap *Keep Wi-Fi
-connection*; switch off mobile data during the lab so the phone doesn't jump back to it).
+**Saving:** the block above has **no `write memory`**, so it lives in running memory only. A
+reboot or a power cut brings back the AP's saved config (the old address, radios off). That keeps
+the classroom AP's saved config untouched; paste the block again before each session. To keep it
+permanently, run `write memory` at the end.
+
+**Or script it with Python.** `ddos_lab_files/rivan_ap.py` does A1.3 and A1.4 over the console cable
+(close SecureCRT first; it needs the COM port):
+
+```powershell
+pip install pyserial
+python rivan_ap.py --port COM3 --m 1            # look only, saves ap-1-before.txt
+python rivan_ap.py --port COM3 --m 1 --apply    # configure, running memory only
+python rivan_ap.py --port COM3 --m 1 --apply --save   # ... and write memory
+```
+
+It asks for the AP and Wi-Fi passwords as it goes (never stored) and refuses to run if the prompt
+isn't an Aironet AP.
+
+### A1.5 Check it
+
+On the AP:
+
+```
+show ip interface brief        # BVI1 10.m.1.200 up/up, both Dot11Radio up/up
+show dot11 associations        # phones joined to the Wi-Fi
+show ip dhcp binding           # the 10.m.1.1xx addresses they got
+```
+
+From the VM (after A2): `ping -c 3 10.m.1.200`.
+
+On a phone: join **`Rivan-Lab-m`**, and check *Wi-Fi details* shows a `10.m.1.1xx` address. The AP
+has no internet; that's expected. Tell students to **stay connected** (Android: *Keep Wi-Fi
+connection*) and switch **mobile data off** during the lab.
+
+> **Before the lab is built,** opening `http://10.m.1.150:8080` on the phone gives
+> **`ERR_CONNECTION_REFUSED`**. That's a good sign: the phone reached the VM and the VM said
+> "nothing on port 8080 yet". A *timeout* would mean the phone can't reach the VM at all.
+
+**Forgot the AP's password?** Ask whoever configured it first. Otherwise, with the console open,
+hold the AP's **MODE** button while you unplug and replug its Ethernet (power), keep holding about
+20 seconds, then release. Depending on the AP, it either stops at an `ap:` boot prompt (there,
+`flash_init`, `rename flash:config.txt flash:config.old`, `boot` lets you log in with `Cisco`
+and rename it back) or comes up with factory defaults.
 
 ## A2. Set up the VM `DDoS-Lab-m`
 
@@ -115,7 +238,7 @@ Console VM already needs this, so it's usually done.
 | Screen | Choose |
 |---|---|
 | Language / keyboard | English, English (US), *Continue without updating* |
-| Network | Two adapters. The one with *autoconfiguration failed* (`ens33`) → **Edit IPv4 → Manual**: Subnet `10.m.1.0/24`, Address `10.m.1.150`, Gateway **empty**, Name servers `8.8.8.8,1.1.1.1`. Leave the DHCP one (`ens34`, NAT) as it is |
+| Network | Two adapters. The one with *autoconfiguration failed* (the Bridged one, usually `ens33`) → **Edit IPv4 → Manual**: Subnet `10.m.1.0/24`, Address `10.m.1.150`, Gateway **empty**, Name servers `8.8.8.8,1.1.1.1`. Leave the DHCP one (NAT, usually `ens34`) as it is |
 | Proxy / mirror | empty; wait for the mirror test to pass |
 | Storage | Use an entire disk, **untick** *Set up this disk as an LVM group* |
 | Profile | name `Rivan`, server `ddos-lab-m`, user `rivan`, password `C1sc0123` |
@@ -126,9 +249,9 @@ Console VM already needs this, so it's usually done.
 **Reboot Now** and log in as `rivan`. Check:
 
 ```bash
-ip -br a              # ens33 10.m.1.150/24, ens34 a NAT address (write it down: <nat-ip>)
+ip -br a              # Bridged adapter 10.m.1.150/24, NAT adapter a NAT address (write it down: <nat-ip>)
 ping -c 2 8.8.8.8     # internet, through the NAT adapter
-ping -c 2 10.m.1.200  # your Access Point, through the switch
+ping -c 2 10.m.1.200  # your Access Point, through the switch (after A1)
 ```
 
 **Install Docker:**
@@ -147,22 +270,78 @@ From here on you can work from SecureCRT on the PC: `ssh rivan@<nat-ip>`.
 | `ens33` has no `10.m.1.150` | The IP was typed on the wrong adapter: `sudo nano /etc/netplan/50-cloud-init.yaml`, put `10.m.1.150/24` under the adapter that isn't DHCP, `sudo netplan apply` |
 | `ens33` is DOWN | VM → Settings → Network Adapter: **Connected**, *Replicate…* unticked; VMnet0 bridged to the wired adapter; PC cable in the switch |
 | `8.8.8.8` fails | Network Adapter 2 must be **NAT** and connected; the PC must have internet |
-| `10.m.1.200` fails | The AP's WAN port isn't in the switch, or its WAN IP isn't `10.m.1.200` |
+| `10.m.1.200` fails, *Destination Host Unreachable* | Nothing answers on that address: the AP isn't configured yet (A1.4, `BVI1` must show `10.m.1.200`), its cable isn't in the same switch as the PC, or it's still booting |
 
 > Before you zip or copy this VM, untick **VM → Settings → CD/DVD → Connected** and **Connect at
 > power on**, so the copy doesn't look for the ISO on another PC.
 
+### A2.1 Already have an Ubuntu VM? Convert it instead of reinstalling
+
+A VM that already has Docker (and maybe Grafana) can become `DDoS-Lab-m` without a reinstall.
+
+1. VMware → **VM → Settings → Add… → Network Adapter** → **Bridged**, *Replicate…* unticked,
+   *Connect at power on*. Keep the existing NAT adapter.
+2. Boot it and find the adapter names:
+
+   ```bash
+   ip -br a      # the NAT adapter has an address (e.g. 208.8.8.x); the new one has none (e.g. ens37)
+   ```
+
+3. Give the new adapter `10.m.1.150` (set `M`, `LAN` and `NAT` to match what `ip -br a` showed):
+
+   ```bash
+   M=1
+   LAN=ens37      # the new Bridged adapter (no address yet)
+   NAT=ens33      # the adapter that already has the NAT address
+   sudo mkdir -p /etc/netplan/backup
+   sudo sh -c 'mv /etc/netplan/*.yaml /etc/netplan/backup/'
+   echo 'network: {config: disabled}' | sudo tee /etc/cloud/cloud.cfg.d/99-disable-network-config.cfg
+   sudo tee /etc/netplan/60-lab.yaml >/dev/null <<EOF
+   network:
+     version: 2
+     ethernets:
+       $NAT:
+         dhcp4: true
+         dhcp4-overrides:
+           route-metric: 100
+       $LAN:
+         dhcp4: false
+         addresses: [10.$M.1.150/24]
+         nameservers:
+           addresses: [8.8.8.8, 1.1.1.1]
+   EOF
+   sudo chmod 600 /etc/netplan/60-lab.yaml
+   sudo netplan apply
+   ip -br a       # LAN adapter 10.m.1.150/24, NAT adapter its old address
+   ```
+
+The old netplan files are kept in `/etc/netplan/backup/`. In the rest of this guide, "the Bridged
+adapter" is `ens37` on a converted VM and `ens33` on a fresh install.
+
 ---
 
-# Part B. Build the lab (on the VM)
+# Part B. The mobile app (prebuilt)
 
-## 1. Check the VM
+The instructor ships the phone side ready-made in `ddos_lab_files/inventory-lab.tar.gz`. It runs
+four containers:
+
+| Service | Port | Does |
+|---|---|---|
+| `db` | `127.0.0.1:5432` (VM only) | PostgreSQL: the `items` table and the `requests` log |
+| `api` | `5000` | Flask: GET / POST / PUT / DELETE on items, logs every call into `requests`; the PC web UI |
+| `phone` | `8080` | nginx: the phone remote; passes taps to the API with each phone's address and name |
+| `pinglog` | (host network) | Writes every ping the VM receives into `requests` as method **PING** |
+
+There is **no Grafana** in it: that's Part C. Every file is listed in the
+[Appendix](#appendix-whats-inside-the-prebuilt-mobile-app) for anyone who wants to read or change it.
+
+## B1. Check the VM
 
 ```bash
 ping -c 3 google.com        # internet, needed to download the images
 docker --version
 docker compose version
-sudo ss -tlnp | grep -E ':(3000|5000|5432|8080) '     # no output = all four ports are free
+sudo ss -tlnp | grep -E ':(3000|5000|5432|8080) '     # no output = all four are free (3000 is for Grafana, Part C)
 ```
 
 | Result | Fix |
@@ -170,21 +349,478 @@ sudo ss -tlnp | grep -E ':(3000|5000|5432|8080) '     # no output = all four por
 | `ping` fails | Fix the VM's network first (A2) |
 | `docker: command not found` | Install Docker (A2) |
 | `permission denied ... docker.sock` | `exit` and log in again, so the docker group applies |
-| A line for port 3000, 5000, 5432 or 8080 | Something already uses it. `docker ps` shows what. Stop it, or change the **left** port number in step 3 |
+| A line for port 3000, 5000, 5432 or 8080 | Something already uses it. `docker ps` shows what. Stop it, or change the **left** port number in `docker-compose.yml` |
 
-## 2. Create the project folder
+## B2. Copy it to the VM
+
+From **PowerShell on the PC** (not inside the VM), using the VM's NAT address (`ip -br a` on the VM):
+
+```powershell
+cd C:\Users\Administrator\Documents\GitHub\CloudPlus_Documentation\ddos_lab_files
+scp .\inventory-lab.tar.gz rivan@<nat-ip>:~
+```
+
+Type `yes` the first time, then the VM's password (nothing shows while you type). *Connection
+refused* means the VM has no SSH server: on the VM, `sudo apt install -y openssh-server`, then try
+again.
+
+On the VM:
 
 ```bash
-mkdir -p ~/inventory-lab/{db,app/static,phone/html,pinglog,grafana/provisioning/datasources,grafana/provisioning/dashboards,grafana/dashboards}
+cd ~ && tar xzf inventory-lab.tar.gz
+ls ~/inventory-lab      # app  db  docker-compose.yml  loadtest.sh  phone  pinglog
+```
+
+## B3. Start it and test it
+
+```bash
+cd ~/inventory-lab
+docker compose up -d --build
+docker compose ps
+```
+
+The first run downloads and builds the images (a few minutes). `db` must show **healthy**; `api`,
+`phone` and `pinglog` **running**. If one keeps
+restarting, `docker compose logs <name>` shows why.
+
+Test each method with `curl`:
+
+```bash
+curl -s localhost:5000/api/items                                  # GET all items
+curl -s -X POST localhost:5000/api/items \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"Access point","category":"network","quantity":3}'  # POST (prints the new id)
+curl -s -X PUT localhost:5000/api/items/5 \
+  -H 'Content-Type: application/json' -d '{"quantity":9}'          # PUT: only the quantity
+curl -s -i -X DELETE localhost:5000/api/items/5 | head -1         # DELETE: 204 = deleted
+curl -s localhost:8080/api/items -H 'X-Client-Name: test' | head -c 100   # through the phone page
+```
+
+Test the ping logger:
+
+```bash
+ping -c 5 10.m.1.150
+docker compose exec db psql -U lab -d inventory -c "SELECT method, client_ip, count(*) FROM requests GROUP BY 1, 2 ORDER BY 1;"
+```
+
+## B4. Bring in the phones
+
+1. Phones join the Wi-Fi **`Rivan-Lab-m`** (stay connected when it says *No internet*; mobile data
+   off).
+2. Open **`http://10.m.1.150:8080`**, type a name, and tap GET / POST / PUT / DELETE.
+3. **Ping** the VM from a phone: any free ping app works (search *ping* in the app store), target
+   `10.m.1.150`.
+4. On the VM, see them land in the database:
+
+   ```bash
+   docker compose exec db psql -U lab -d inventory -c \
+     "SELECT method, COALESCE(NULLIF(client_name,''), client_ip) AS caller, count(*) FROM requests GROUP BY 1, 2 ORDER BY 1;"
+   ```
+
+The PC's own web UI is at `http://<nat-ip>:5000` (add, edit, delete items).
+
+> **Talk point:** the phones never touch the database. Taps go nginx → API → SQL; pings go to the
+> VM's network, where the ping logger writes them down. Two different paths, one table. Part C
+> turns that table into a dashboard.
+
+**Checkpoint 1:** the query lists the phones' `GET`/`POST`/`PUT`/`DELETE` calls **and** `PING` rows.
+
+---
+
+# Part C. Grafana from scratch
+
+Grafana is a dashboard tool: it runs SQL against a database on a timer and draws the results.
+Here it reads the `requests` and `items` tables the mobile app fills.
+
+## C1. Add Grafana to the stack
+
+```bash
+cd ~/inventory-lab
+nano docker-compose.yml
+```
+
+Add this under `services:`, just above the `volumes:` line (two spaces in front of `grafana:`):
+
+```yaml
+  grafana:
+    image: grafana/grafana:11.3.0
+    ports:
+      - "3000:3000"
+    volumes:
+      - grafana-data:/var/lib/grafana
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+```
+
+and add one line at the very end, under `volumes:` next to `dbdata:`:
+
+```yaml
+  grafana-data:
+```
+
+| Line | Why |
+|---|---|
+| `image: grafana/grafana:11.3.0` | The official Grafana image, a fixed version so every PC looks the same |
+| `ports: "3000:3000"` | Grafana's web page, from the PC and the phones |
+| `grafana-data:/var/lib/grafana` | Keeps your data source and dashboards when the container restarts |
+| `depends_on: db` | Starts Grafana after the database is ready |
+
+Start it:
+
+```bash
+docker compose up -d grafana
+docker compose ps          # grafana: running
+```
+
+## C2. First sign-in
+
+1. Open **`http://<nat-ip>:3000`** on the PC (phones: `http://10.m.1.150:3000`).
+2. Sign in as **`admin`** / **`admin`**.
+3. Grafana asks for a new password: **`C1sc0123`**.
+
+## C3. Connect the database
+
+**Connections → Data sources → Add data source → PostgreSQL**, then:
+
+| Field | Value |
+|---|---|
+| Name | `Inventory DB` (tick **Default**) |
+| Host URL | **`db:5432`** |
+| Database name | `inventory` |
+| Username / Password | `lab` / `labpass` |
+| TLS/SSL Mode | `disable` |
+| Version (PostgreSQL details) | the highest offered (`15+`) |
+
+**Save & test** must say *Database Connection OK*.
+
+> **Why `db` and not `localhost`?** Inside the Grafana container, `localhost` is Grafana itself.
+> Docker Compose puts the services on one private network where each is reachable by its service
+> name, so the database is `db`.
+
+## C4. Create the dashboard
+
+1. **Dashboards → New → New dashboard → Add visualization**, pick **Inventory DB**.
+2. Top right: time range **Last 15 minutes**, refresh **5s**.
+3. For each panel below:
+   - In the query editor switch **Builder** to **Code**, paste the SQL, set **Format**, click
+     **Run query**.
+   - Top right of the panel editor, pick the **Visualization**.
+   - Right side: **Title**, and any unit or threshold listed.
+   - **Back to dashboard**, then **Add → Visualization** for the next one.
+4. **Save dashboard**: title **`Lab Inventory`**, folder **New folder → `Lab`**.
+
+| # | Title | Visualization | Format |
+|---|---|---|---|
+| 1 | Items | Stat | Table |
+| 2 | Total quantity | Stat | Table |
+| 3 | Requests / sec (last 1 min) | Stat | Table |
+| 4 | Rejected (429) last 1 min | Stat | Table |
+| 5 | Requests per second by method | Time series | Time series |
+| 6 | Response time (ms, avg & p95 per 5s) | Time series | Time series |
+| 7 | Quantity by category | Bar chart | Table |
+| 8 | Top callers (last 5 min) | Table | Table |
+| 9 | All items | Table | Table |
+
+**1. Items** (Stat, Format *Table*)
+
+```sql
+SELECT count(*) AS items FROM items
+```
+
+**2. Total quantity** (Stat, Format *Table*)
+
+```sql
+SELECT COALESCE(sum(quantity), 0) AS quantity FROM items
+```
+
+**3. Requests / sec (last 1 min)** (Stat, Format *Table*)
+
+```sql
+SELECT count(*)::float / 60 AS rps
+FROM requests
+WHERE ts > now() - interval '1 minute'
+```
+
+**Standard options → Unit:** *requests/sec (rps)*. **Thresholds:** green base, `20` orange, `50` red.
+
+**4. Rejected (429) last 1 min** (Stat, Format *Table*)
+
+```sql
+SELECT count(*) AS rejected
+FROM requests
+WHERE status = 429 AND ts > now() - interval '1 minute'
+```
+
+**Thresholds:** green base, `1` red (any rejection turns it red).
+
+**5. Requests per second by method** (Time series, Format *Time series*)
+
+```sql
+SELECT date_trunc('second', ts) AS time, method AS metric, count(*) AS value
+FROM requests
+WHERE $__timeFilter(ts)
+GROUP BY 1, 2
+ORDER BY 1
+```
+
+**Unit:** *requests/sec (rps)*. **Graph styles → Fill opacity** `20`, **Stack series** *Normal*. One line per method, PING included.
+
+**6. Response time (ms, avg & p95 per 5s)** (Time series, Format *Time series*)
+
+```sql
+SELECT to_timestamp(floor(extract(epoch from ts) / 5) * 5) AS time, 'avg' AS metric, avg(duration_ms) AS value
+FROM requests
+WHERE $__timeFilter(ts) AND method <> 'PING'
+GROUP BY 1
+UNION ALL
+SELECT to_timestamp(floor(extract(epoch from ts) / 5) * 5) AS time, 'p95' AS metric,
+       percentile_cont(0.95) WITHIN GROUP (ORDER BY duration_ms) AS value
+FROM requests
+WHERE $__timeFilter(ts) AND method <> 'PING'
+GROUP BY 1
+ORDER BY 1
+```
+
+**Unit:** *milliseconds (ms)*. Pings are left out: they have no response time.
+
+**7. Quantity by category** (Bar chart, Format *Table*)
+
+```sql
+SELECT category, sum(quantity) AS quantity
+FROM items
+GROUP BY category
+ORDER BY category
+```
+
+**8. Top callers (last 5 min)** (Table, Format *Table*)
+
+```sql
+SELECT COALESCE(NULLIF(client_name, ''), client_ip) AS caller,
+       count(*) AS requests,
+       sum((status >= 400)::int) AS errors
+FROM requests
+WHERE ts > now() - interval '5 minutes'
+GROUP BY 1
+ORDER BY requests DESC
+LIMIT 15
+```
+
+Phones show by the name they typed; pings by the phone's address (`10.m.1.1xx`).
+
+**9. All items** (Table, Format *Table*)
+
+```sql
+SELECT id, name, category, quantity, created_at
+FROM items
+ORDER BY id DESC
+```
+
+> `$__timeFilter(ts)` is a Grafana macro: Grafana replaces it with the time range at the top right.
+> `metric` and `value` columns with Format *Time series* give one line per `metric` (per method).
+
+Drag the panels into rows: the four Stat panels across the top, the two time series below, then the
+bar chart and Top callers, and All items across the bottom. **Save** again.
+
+**Your turn: build one without a recipe.** Add a **Pie chart** titled `Items per category`:
+
+```sql
+SELECT category, count(*) AS items FROM items GROUP BY category ORDER BY category
+```
+
+## C5. Watch it move
+
+1. **PC UI** (`http://<nat-ip>:5000`) side by side with the dashboard: **Add** `Firewall`,
+   `network`, `5`. Within 5 s **Items** +1, **Total quantity** +5, the *network* bar grows and the
+   row appears.
+2. **Phones** tap GET / POST / PUT / DELETE: the method lines move and their names show in **Top
+   callers**.
+3. **Phones ping** `10.m.1.150`: a **PING** line appears.
+
+> **Optional:** **Share → Export → Save to file** keeps a copy of the dashboard as JSON;
+> **Dashboards → New → Import** brings it back on another Grafana.
+
+**Checkpoint 2:** taps and pings from the phones show on the dashboard within 5 s, by name for taps.
+
+---
+
+# Part D. The demo: normal traffic, the flood, the defence
+
+The HTTP flood uses `loadtest.sh` (in the prebuilt folder; it uses Apache Bench). Install Apache
+Bench once:
+
+```bash
+sudo apt-get install -y apache2-utils
+```
+
+Keep the dashboard on screen (time range **Last 15 minutes**, refresh **5s**).
+
+## D1. Normal traffic
+
+Phones on `Rivan-Lab-m` tap the phone remote and ping `10.m.1.150` for a minute. Every method,
+including **PING**, has its own line; **Top callers** lists the phone names, and each phone's own
+address (`10.m.1.1xx`) for its pings.
+
+## D2. HTTP flood (protection off)
+
+On the VM:
+
+```bash
+cd ~/inventory-lab
+bash loadtest.sh http://localhost:8080/api/items 3000 60
+```
+
+- **Requests / sec** turns red,
+- **Requests per second by method** spikes on `GET`,
+- **Response time** climbs: the app handles 32 requests at once and the rest wait,
+- **Top callers** shows `loadtest` far above the phones,
+- **Rejected (429)** stays 0: nothing stops the flood yet.
+
+Phones feel the app slow down while it runs.
+
+## D3. Ping flood (protection off)
+
+On the VM (flood ping needs `sudo`):
+
+```bash
+sudo ping -f -c 5000 10.m.1.150
+```
+
+The **PING** line jumps. The phones' pings still get answered, but the dashboard shows how much of
+the traffic is now flood.
+
+> **Talk point:** `ping -f` sends pings as fast as replies come back. A real ICMP flood comes from
+> many machines at once, at a server that never agreed to it. Here it's your own lab VM, so it's a
+> measurement.
+
+## D4. The defences
+
+**HTTP: rate limit in nginx.**
+
+```bash
+nano phone/default.conf          # remove the # in front of:  limit_req zone=perip burst=10 nodelay;
+docker compose restart phone
+bash loadtest.sh http://localhost:8080/api/items 3000 60
+```
+
+**Rejected (429)** climbs and **Response time** stays flat: nginx answers the excess itself with a
+cheap `429`, and the app only gets what passes the limit.
+
+**Pings: limit them in the VM's firewall** (at most 5 a second from each address):
+
+```bash
+sudo iptables -I INPUT -p icmp --icmp-type echo-request -m hashlimit --hashlimit-name ping \
+  --hashlimit-mode srcip --hashlimit-above 5/second --hashlimit-burst 10 -j DROP
+sudo ping -f -c 5000 10.m.1.150     # most pings now get no reply
+```
+
+The **PING** line drops to a trickle: the firewall throws away the flood before the ping logger (or
+anything else) sees it, and `ping` reports heavy packet loss.
+
+> **Ask:** "The flood still arrives. What changed?" The cheap layer in front (nginx, the firewall)
+> turns the excess away, so the expensive parts never see it. Real DDoS protection does the same
+> further out: CDNs, cloud firewalls, load balancers.
+
+> Each phone has its own address, so both limits apply **per phone**: the flooder gets 429s and
+> lost pings while the other phones carry on. Ask what happens when many users share one address
+> (an office behind NAT): a per-address limit then blocks real users too, which is why real systems
+> also limit per user or per API key.
+
+## D5. Reset
+
+```bash
+sudo iptables -D INPUT -p icmp --icmp-type echo-request -m hashlimit --hashlimit-name ping \
+  --hashlimit-mode srcip --hashlimit-above 5/second --hashlimit-burst 10 -j DROP
+nano phone/default.conf          # put the # back in front of limit_req
+docker compose restart phone
+docker compose exec db psql -U lab -d inventory -c "TRUNCATE requests;"   # clear the traffic log
+```
+
+The firewall rule is also gone after a reboot.
+
+**Checkpoint 3:** with the defences off, the floods drive the graphs up; with them on, 429s rise,
+response time stays flat and the PING line drops.
+
+Only ever flood your own lab VM.
+
+---
+
+## Daily use
+
+| Task | Command (in `~/inventory-lab`) |
+|---|---|
+| Stop everything, keep the data | `docker compose down` |
+| Start again | `docker compose up -d` (it also starts by itself when the VM boots) |
+| Rebuild after editing `app.py` or the PC UI | `docker compose up -d --build api` |
+| Reload the phone page or `default.conf` | `docker compose restart phone` |
+| Rebuild after editing `pinglog.py` | `docker compose up -d --build pinglog` |
+| Restart Grafana | `docker compose restart grafana` |
+| Open the database shell | `docker compose exec db psql -U lab -d inventory` |
+| Clear the traffic log | `docker compose exec db psql -U lab -d inventory -c "TRUNCATE requests;"` |
+| Delete everything, data included (re-runs `init.sql`) | `docker compose down -v` |
+
+## Checklist
+
+| # | Check | How |
+|---|---|---|
+| 1 | AP up | On the AP: `show ip interface brief` → `BVI1 10.m.1.200`, radios up; on the VM: `ping -c 2 10.m.1.200` |
+| 2 | VM addresses | `ip -br a`: Bridged adapter `10.m.1.150`, NAT adapter an address |
+| 3 | Prebuilt app up | `docker compose ps`: `db` healthy; `api`, `phone`, `pinglog` running |
+| 3b | Grafana up (Part C) | `grafana` running; **Inventory DB → Save & test** OK |
+| 4 | API logs requests | `curl -s localhost:5000/api/items`; a new row in `requests` |
+| 5 | Ping logger works | `ping -c 5 10.m.1.150`; `PING` rows in `requests` |
+| 6 | Phone on the Wi-Fi reaches the app | Phone has `10.m.1.1xx`; `http://10.m.1.150:8080` opens on `Rivan-Lab-m` |
+| 7 | Grafana follows | taps and pings show within 5 s |
+| 8 | Floods visible | `loadtest.sh` and `ping -f` raise the graphs |
+| 9 | Defences work | nginx limit → 429s rise; firewall limit → PING line drops |
+
+## Troubleshooting
+
+| Problem | Cause | Fix |
+|---|---|---|
+| Phone can't open `http://10.m.1.150:8080` | Phone not on `Rivan-Lab-m`, or it left for mobile data | Join `Rivan-Lab-m`, keep it connected, mobile data off |
+| Phone: **`ERR_CONNECTION_REFUSED`** | The phone reached the VM, but the lab isn't running | On the VM: `cd ~/inventory-lab && docker compose up -d`; if the folder doesn't exist, build it (Part B) |
+| Phone: page **times out** | The phone can't reach the VM | Phone's Wi-Fi details must show `10.m.1.1xx`; AP `BVI1` must be `10.m.1.200`; AP and PC on the same switch; from the AP `ping 10.m.1.150` |
+| Phone gets no address, or `169.254.x.x` | The AP's DHCP isn't running | AP: `show running-config \| section dhcp`; re-paste A1.4 (it's lost after an AP reboot unless saved) |
+| Phone gets another PC's address (e.g. `10.7.1.x` on `Rivan-Lab-3`) | Several APs on one switch network: their DHCP servers answer each other's phones | Each student's PC and AP ports in their own VLAN, or one AP on at a time |
+| No `Rivan-Lab-m` Wi-Fi | Radios still off, or the AP rebooted and lost the unsaved config | AP: `show ip interface brief` (Dot11Radio up/up); re-paste A1.4, or `write memory` once it's right |
+| AP commands fail with `% Invalid input` and the prompt says `Switch#` | The console cable is in the switch, not the AP | Undo (`hostname Switch`, don't save), move the cable to the AP's CONSOLE port |
+| `show cdp neighbors` shows `AIR-CAP…` | Lightweight AP: needs a Wireless LAN Controller | Use an autonomous (`AIR-SAP…`) AP, or have the autonomous image loaded |
+| VM `ping 10.m.1.200`: *Destination Host Unreachable* | Nothing answers that address | AP not configured yet (A1.4), not on the same switch, or still booting |
+| `docker compose up` stops at *pull access denied* or *timeout* | No internet on the VM | `ping -c 3 google.com`; Network Adapter 2 must be NAT |
+| *port is already allocated* | Port 3000, 5000, 5432 or 8080 in use | `docker ps`, or change the left port in `docker-compose.yml` |
+| `pinglog` keeps restarting / no PING rows | It can't reach the database, or no NET_RAW | `docker compose logs pinglog`; check `network_mode: host`, `cap_add: NET_RAW` and the `127.0.0.1:5432:5432` line |
+| Pings answered but not on the dashboard | Time range too narrow, or the firewall limit is still on | **Last 15 minutes**; `sudo iptables -L INPUT -n` and remove the rule (D5) |
+| Phone page loads but buttons show *failed* | nginx can't reach the API | `docker compose logs phone`; check `proxy_pass http://api:5000` |
+| `api` keeps restarting | A typo in `app.py` | `docker compose logs api` shows the Python error and line |
+| UI shows nothing, `/api/items` returns 500 | Tables missing: `init.sql` only runs on an empty volume | Fix `db/init.sql`, then `docker compose down -v && docker compose up -d` (deletes data) |
+| Grafana panels say *No data* | Data source can't reach the DB, wrong Format, or time range too narrow | Inventory DB → **Save & test** (Host **`db:5432`**, not `localhost`); Format *Time series* for time series panels; **Last 15 minutes** |
+| Data source test: *connection refused* / *no such host* | Host typed as `localhost:5432`, or Grafana isn't in the same `docker-compose.yml` | Host `db:5432`; Grafana must be added in `~/inventory-lab/docker-compose.yml` (C1) |
+| `docker compose up -d grafana`: *no such service* | The `grafana:` block isn't under `services:`, or its indentation is off | Two spaces before `grafana:`, four before its keys; it goes above `volumes:` |
+| 429s never appear in D4 | `limit_req` still commented, or phone not restarted | Remove the `#`, then `docker compose restart phone` |
+| `ping -f` says *Operation not permitted* | Flood ping needs root | `sudo ping -f …` |
+| Grafana login fails | First sign-in is `admin` / `admin`; after that the password you set. An old `grafana-data` volume keeps an old password | `docker compose exec grafana grafana cli admin reset-admin-password C1sc0123` |
+
+---
+
+# Appendix. What's inside the prebuilt mobile app
+
+Everything in `inventory-lab.tar.gz`, for reading, changing, or rebuilding it by hand.
+
+## The folder and the stack
+
+```bash
+mkdir -p ~/inventory-lab/{db,app/static,phone/html,pinglog}
 cd ~/inventory-lab
 ```
 
-At the end of step 7 the folder holds these files:
+The folder holds these files:
 
 ```
 inventory-lab/
-├── docker-compose.yml                              runs db, api, phone, pinglog, grafana
-├── loadtest.sh                                     the HTTP flood (step 10)
+├── docker-compose.yml                              runs db, api, phone, pinglog (+ grafana in Part C)
+├── loadtest.sh                                     the HTTP flood (Part D)
 ├── db/init.sql                                     items + requests tables
 ├── app/
 │   ├── Dockerfile                                  builds the API image
@@ -194,23 +830,15 @@ inventory-lab/
 ├── phone/
 │   ├── default.conf                                nginx :8080, forwards /api/ to the API
 │   └── html/index.html                             the phone remote
-├── pinglog/
-│   ├── Dockerfile                                  builds the ping logger
-│   └── pinglog.py                                  writes every ping into the requests table
-└── grafana/
-    ├── provisioning/datasources/postgres.yml       connects Grafana to the database
-    ├── provisioning/dashboards/provider.yml        loads dashboards from a folder
-    └── dashboards/inventory.json                   stock + traffic dashboard
+└── pinglog/
+    ├── Dockerfile                                  builds the ping logger
+    └── pinglog.py                                  writes every ping into the requests table
 ```
 
 Create every file with `nano <path>`, paste, then **Ctrl+O**, **Enter**, **Ctrl+X**. Run all `nano`
 commands from `~/inventory-lab`.
 
----
-
-## 3. The database, Grafana and the stack (Docker Compose)
-
-### 3.1 `docker-compose.yml`
+### `docker-compose.yml`
 
 ```bash
 nano docker-compose.yml
@@ -273,32 +901,16 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
-  grafana:
-    image: grafana/grafana:11.3.0
-    environment:
-      GF_SECURITY_ADMIN_USER: admin
-      GF_SECURITY_ADMIN_PASSWORD: C1sc0123
-    ports:
-      - "3000:3000"
-    volumes:
-      - grafana-data:/var/lib/grafana
-      - ./grafana/provisioning:/etc/grafana/provisioning:ro
-      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
-    depends_on:
-      db:
-        condition: service_healthy
-    restart: unless-stopped
 
 volumes:
   dbdata:
-  grafana-data:
 ```
 
 The database is published on `127.0.0.1` only: the ping logger, which runs on the VM's own network,
-writes to it there, and nothing outside the VM can reach it. Phones use nginx on **8080**; Grafana
-is on **3000**; the API's port 5000 is for testing.
+writes to it there, and nothing outside the VM can reach it. Phones use nginx on **8080**; the API's
+port 5000 is for testing and the PC UI. Grafana (Part C) will use **3000**.
 
-### 3.2 `db/init.sql`
+### `db/init.sql`
 
 PostgreSQL runs this once, the first time the `dbdata` volume is empty. It creates **two** tables:
 `items` (the stock) and `requests` (one row per API call or ping: the traffic the dashboard graphs).
@@ -337,391 +949,9 @@ INSERT INTO items (name, category, quantity) VALUES
     ('1 TB SSD',             'storage', 3);
 ```
 
-### 3.3 Grafana data source: `grafana/provisioning/datasources/postgres.yml`
+## The API: GET, POST, PUT, DELETE + request log (Flask)
 
-```bash
-nano grafana/provisioning/datasources/postgres.yml
-```
-
-```yaml
-apiVersion: 1
-
-datasources:
-  - name: Inventory DB
-    uid: inventory-db
-    type: grafana-postgresql-datasource
-    url: db:5432
-    user: lab
-    secureJsonData:
-      password: labpass
-    jsonData:
-      database: inventory
-      sslmode: disable
-      postgresVersion: 1500
-    isDefault: true
-```
-
-### 3.4 Dashboard loader: `grafana/provisioning/dashboards/provider.yml`
-
-```bash
-nano grafana/provisioning/dashboards/provider.yml
-```
-
-```yaml
-apiVersion: 1
-
-providers:
-  - name: lab
-    folder: Lab
-    type: file
-    allowUiUpdates: true
-    options:
-      path: /var/lib/grafana/dashboards
-```
-
-### 3.5 The dashboard: `grafana/dashboards/inventory.json`
-
-Nine panels, refreshed every 5 seconds. The top row are the numbers to watch during the flood
-(requests/sec, rejected 429s); the middle row is the live traffic, where pings show as their own
-**PING** line; the bottom is the stock. Step 9.4 shows how to build a panel by hand.
-
-```bash
-nano grafana/dashboards/inventory.json
-```
-
-```json
-{
-  "uid": "lab-inventory",
-  "title": "Lab Inventory",
-  "refresh": "5s",
-  "time": {
-    "from": "now-15m",
-    "to": "now"
-  },
-  "schemaVersion": 39,
-  "panels": [
-    {
-      "id": 1,
-      "type": "stat",
-      "title": "Items",
-      "gridPos": {
-        "x": 0,
-        "y": 0,
-        "w": 6,
-        "h": 5
-      },
-      "datasource": {
-        "type": "grafana-postgresql-datasource",
-        "uid": "inventory-db"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "grafana-postgresql-datasource",
-            "uid": "inventory-db"
-          },
-          "editorMode": "code",
-          "format": "table",
-          "rawQuery": true,
-          "rawSql": "SELECT count(*) AS items FROM items"
-        }
-      ]
-    },
-    {
-      "id": 2,
-      "type": "stat",
-      "title": "Total quantity",
-      "gridPos": {
-        "x": 6,
-        "y": 0,
-        "w": 6,
-        "h": 5
-      },
-      "datasource": {
-        "type": "grafana-postgresql-datasource",
-        "uid": "inventory-db"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "grafana-postgresql-datasource",
-            "uid": "inventory-db"
-          },
-          "editorMode": "code",
-          "format": "table",
-          "rawQuery": true,
-          "rawSql": "SELECT COALESCE(sum(quantity), 0) AS quantity FROM items"
-        }
-      ]
-    },
-    {
-      "id": 3,
-      "type": "stat",
-      "title": "Requests / sec (last 1 min)",
-      "gridPos": {
-        "x": 12,
-        "y": 0,
-        "w": 6,
-        "h": 5
-      },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "reqps",
-          "thresholds": {
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              },
-              {
-                "color": "orange",
-                "value": 20
-              },
-              {
-                "color": "red",
-                "value": 50
-              }
-            ]
-          }
-        }
-      },
-      "datasource": {
-        "type": "grafana-postgresql-datasource",
-        "uid": "inventory-db"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "grafana-postgresql-datasource",
-            "uid": "inventory-db"
-          },
-          "editorMode": "code",
-          "format": "table",
-          "rawQuery": true,
-          "rawSql": "SELECT count(*)::float / 60 AS rps FROM requests WHERE ts > now() - interval '1 minute'"
-        }
-      ]
-    },
-    {
-      "id": 4,
-      "type": "stat",
-      "title": "Rejected (429) last 1 min",
-      "gridPos": {
-        "x": 18,
-        "y": 0,
-        "w": 6,
-        "h": 5
-      },
-      "fieldConfig": {
-        "defaults": {
-          "thresholds": {
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              },
-              {
-                "color": "red",
-                "value": 1
-              }
-            ]
-          }
-        }
-      },
-      "datasource": {
-        "type": "grafana-postgresql-datasource",
-        "uid": "inventory-db"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "grafana-postgresql-datasource",
-            "uid": "inventory-db"
-          },
-          "editorMode": "code",
-          "format": "table",
-          "rawQuery": true,
-          "rawSql": "SELECT count(*) AS rejected FROM requests WHERE status = 429 AND ts > now() - interval '1 minute'"
-        }
-      ]
-    },
-    {
-      "id": 5,
-      "type": "timeseries",
-      "title": "Requests per second by method",
-      "gridPos": {
-        "x": 0,
-        "y": 5,
-        "w": 12,
-        "h": 9
-      },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "reqps",
-          "custom": {
-            "drawStyle": "line",
-            "fillOpacity": 20,
-            "stacking": {
-              "mode": "normal"
-            }
-          }
-        }
-      },
-      "datasource": {
-        "type": "grafana-postgresql-datasource",
-        "uid": "inventory-db"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "grafana-postgresql-datasource",
-            "uid": "inventory-db"
-          },
-          "editorMode": "code",
-          "format": "time_series",
-          "rawQuery": true,
-          "rawSql": "SELECT date_trunc('second', ts) AS time, method AS metric, count(*) AS value FROM requests WHERE $__timeFilter(ts) GROUP BY 1, 2 ORDER BY 1"
-        }
-      ]
-    },
-    {
-      "id": 6,
-      "type": "timeseries",
-      "title": "Response time (ms, avg & p95 per 5s)",
-      "gridPos": {
-        "x": 12,
-        "y": 5,
-        "w": 12,
-        "h": 9
-      },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "ms",
-          "custom": {
-            "drawStyle": "line",
-            "fillOpacity": 10
-          }
-        }
-      },
-      "datasource": {
-        "type": "grafana-postgresql-datasource",
-        "uid": "inventory-db"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "grafana-postgresql-datasource",
-            "uid": "inventory-db"
-          },
-          "editorMode": "code",
-          "format": "time_series",
-          "rawQuery": true,
-          "rawSql": "SELECT to_timestamp(floor(extract(epoch from ts) / 5) * 5) AS time, 'avg' AS metric, avg(duration_ms) AS value FROM requests WHERE $__timeFilter(ts) AND method <> 'PING' GROUP BY 1 UNION ALL SELECT to_timestamp(floor(extract(epoch from ts) / 5) * 5) AS time, 'p95' AS metric, percentile_cont(0.95) WITHIN GROUP (ORDER BY duration_ms) AS value FROM requests WHERE $__timeFilter(ts) AND method <> 'PING' GROUP BY 1 ORDER BY 1"
-        }
-      ]
-    },
-    {
-      "id": 7,
-      "type": "barchart",
-      "title": "Quantity by category",
-      "gridPos": {
-        "x": 0,
-        "y": 14,
-        "w": 12,
-        "h": 8
-      },
-      "datasource": {
-        "type": "grafana-postgresql-datasource",
-        "uid": "inventory-db"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "grafana-postgresql-datasource",
-            "uid": "inventory-db"
-          },
-          "editorMode": "code",
-          "format": "table",
-          "rawQuery": true,
-          "rawSql": "SELECT category, sum(quantity) AS quantity FROM items GROUP BY category ORDER BY category"
-        }
-      ]
-    },
-    {
-      "id": 8,
-      "type": "table",
-      "title": "Top callers (last 5 min)",
-      "gridPos": {
-        "x": 12,
-        "y": 14,
-        "w": 12,
-        "h": 8
-      },
-      "datasource": {
-        "type": "grafana-postgresql-datasource",
-        "uid": "inventory-db"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "grafana-postgresql-datasource",
-            "uid": "inventory-db"
-          },
-          "editorMode": "code",
-          "format": "table",
-          "rawQuery": true,
-          "rawSql": "SELECT COALESCE(NULLIF(client_name, ''), client_ip) AS caller, count(*) AS requests, sum((status >= 400)::int) AS errors FROM requests WHERE ts > now() - interval '5 minutes' GROUP BY 1 ORDER BY requests DESC LIMIT 15"
-        }
-      ]
-    },
-    {
-      "id": 9,
-      "type": "table",
-      "title": "All items",
-      "gridPos": {
-        "x": 0,
-        "y": 22,
-        "w": 24,
-        "h": 9
-      },
-      "datasource": {
-        "type": "grafana-postgresql-datasource",
-        "uid": "inventory-db"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "grafana-postgresql-datasource",
-            "uid": "inventory-db"
-          },
-          "editorMode": "code",
-          "format": "table",
-          "rawQuery": true,
-          "rawSql": "SELECT id, name, category, quantity, created_at FROM items ORDER BY id DESC"
-        }
-      ]
-    }
-  ]
-}
-```
-
-> `$__timeFilter(ts)` is a Grafana macro: Grafana replaces it with the time range at the top right.
-> The response-time panel leaves out `PING` rows: a ping has no response time to measure.
-
----
-
-## 4. The API: GET, POST, PUT, DELETE + request log (Flask)
-
-### 4.1 `app/requirements.txt`
+### `app/requirements.txt`
 
 ```bash
 nano app/requirements.txt
@@ -733,7 +963,7 @@ psycopg[binary]==3.2.3
 gunicorn==23.0.0
 ```
 
-### 4.2 `app/Dockerfile`
+### `app/Dockerfile`
 
 Gunicorn runs the app with a fixed number of workers. During a flood the extra requests wait in
 line, and that queue is what you see as rising response time in Grafana.
@@ -754,7 +984,7 @@ EXPOSE 5000
 CMD ["gunicorn", "--workers", "4", "--threads", "8", "--bind", "0.0.0.0:5000", "app:app"]
 ```
 
-### 4.3 `app/app.py`
+### `app/app.py`
 
 Every `/api/` call is timed and written to the `requests` table by the `after_request` hook, so the
 dashboard sees all traffic. `PUT` updates one item; send only the fields you want to change.
@@ -912,7 +1142,7 @@ def delete_item(item_id):
 
 ---
 
-## 5. The PC web UI: `app/static/index.html`
+## The PC web UI: `app/static/index.html`
 
 Served by the API on port 5000. It adds, updates (Edit qty → PUT) and deletes items.
 
@@ -1042,14 +1272,14 @@ nano app/static/index.html
 
 ---
 
-## 6. The phone remote (port 8080)
+## The phone remote (port 8080)
 
 nginx serves a phone-friendly page on **port 8080** and forwards its `/api/` calls to the Flask
 API, adding the caller's address (`X-Real-IP`) and `X-Source: phone`. Phones type a name on the
 page, which tags their rows in Grafana. The `limit_req` line is the HTTP defence, off for now and
-turned on in Part C.
+turned on in Part D.
 
-### 6.1 `phone/default.conf`
+### `phone/default.conf`
 
 ```bash
 nano phone/default.conf
@@ -1059,7 +1289,7 @@ nano phone/default.conf
 # Phone page on port 8080. nginx serves the page and passes /api/ calls to the Flask API.
 # Each phone's address goes to the API in X-Real-IP, so Grafana can tell the phones apart.
 
-# DDoS protection (step 9): at most 5 requests per second from each address.
+# DDoS protection (Part D4): at most 5 requests per second from each address.
 limit_req_zone $binary_remote_addr zone=perip:10m rate=5r/s;
 limit_req_status 429;
 
@@ -1069,7 +1299,7 @@ server {
     index index.html;
 
     location /api/ {
-        # limit_req zone=perip burst=10 nodelay;     # step 9: remove the # to turn protection on
+        # limit_req zone=perip burst=10 nodelay;     # Part D4: remove the # to turn protection on
         proxy_pass http://api:5000;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Source  phone;
@@ -1077,7 +1307,7 @@ server {
 }
 ```
 
-### 6.2 `phone/html/index.html`
+### `phone/html/index.html`
 
 Four big buttons: GET, POST, PUT, DELETE. POST adds a random item; PUT and DELETE pick a real item
 first, so they always act on something. Every tap is one API call that shows on the dashboard.
@@ -1180,14 +1410,14 @@ nano phone/html/index.html
 
 ---
 
-## 7. The ping logger
+## The ping logger
 
 A ping never reaches the app, so without this it would never show in Grafana. The ping logger
 listens on the VM's network for **ICMP echo requests** (pings) and writes one row per ping into the
 same `requests` table, with method **PING**. The VM still answers every ping as usual. During a
 ping flood it writes at most 2,000 rows a second, so the database keeps up.
 
-### 7.1 `pinglog/pinglog.py`
+### `pinglog/pinglog.py`
 
 ```bash
 nano pinglog/pinglog.py
@@ -1272,7 +1502,7 @@ if __name__ == "__main__":
     run(postgres_writer())
 ```
 
-### 7.2 `pinglog/Dockerfile`
+### `pinglog/Dockerfile`
 
 ```bash
 nano pinglog/Dockerfile
@@ -1291,91 +1521,7 @@ CMD ["python", "-u", "/pinglog.py"]
 
 ---
 
-## 8. Start it and test it
-
-```bash
-cd ~/inventory-lab
-docker compose up -d --build
-docker compose ps
-```
-
-`db` must show **healthy**; `api`, `phone`, `pinglog` and `grafana` **running**. If one keeps
-restarting, `docker compose logs <name>` shows why.
-
-Test each method with `curl`:
-
-```bash
-curl -s localhost:5000/api/items                                  # GET all items
-curl -s -X POST localhost:5000/api/items \
-  -H 'Content-Type: application/json' \
-  -d '{"name":"Access point","category":"network","quantity":3}'  # POST (prints the new id)
-curl -s -X PUT localhost:5000/api/items/5 \
-  -H 'Content-Type: application/json' -d '{"quantity":9}'          # PUT: only the quantity
-curl -s -i -X DELETE localhost:5000/api/items/5 | head -1         # DELETE: 204 = deleted
-curl -s localhost:8080/api/items -H 'X-Client-Name: test' | head -c 100   # through the phone page
-```
-
-Test the ping logger:
-
-```bash
-ping -c 5 10.m.1.150
-docker compose exec db psql -U lab -d inventory -c "SELECT method, client_ip, count(*) FROM requests GROUP BY 1, 2 ORDER BY 1;"
-```
-
-**Checkpoint 1:** the list shows your `GET`/`POST`/`PUT`/`DELETE` calls **and** `PING` rows.
-
----
-
-## 9. Grafana and the phones
-
-### 9.1 Sign in and open the dashboard
-
-1. On the PC, open **`http://<nat-ip>:3000`** (phones: `http://10.m.1.150:3000`).
-2. Sign in as **`admin`** / **`C1sc0123`**.
-3. Open **Dashboards → Lab → Lab Inventory**.
-
-Check the data source: **Connections → Data sources → Inventory DB → Save & test** must say
-*Database Connection OK*.
-
-### 9.2 Watch the PC UI change the dashboard
-
-Put two windows side by side: the UI at `http://<nat-ip>:5000` and the dashboard.
-
-1. **Add** `Firewall`, `network`, `5`. Within 5 s **Items** +1, **Total quantity** +5, the *network*
-   bar grows, the row appears, and the traffic panels tick.
-2. **Edit qty** on a row (PUT) and **Delete** one. The numbers follow.
-
-### 9.3 Bring in the phones
-
-1. Phones join the Wi-Fi **`Rivan-Lab-m`** (stay connected when it says *No internet*; mobile data
-   off).
-2. Open **`http://10.m.1.150:8080`**, type a name, and tap GET / POST / PUT / DELETE. Each tap
-   shows on the dashboard within 5 seconds, and the name appears in **Top callers**.
-3. **Ping** the VM from a phone: any free ping app works (search *ping* in the app store), target
-   `10.m.1.150`. The **Requests per second by method** panel grows a **PING** line.
-
-> **Talk point:** the phones never touch the database. Taps go nginx → API → SQL; pings go to the
-> VM's network, where the ping logger writes them down. Two different paths, one table, one
-> dashboard.
-
-### 9.4 Build a panel by hand
-
-1. On **Lab Inventory**, click **Edit → Add → Visualization**, data source **Inventory DB**.
-2. Switch the query from **Builder** to **Code** and type:
-
-   ```sql
-   SELECT category, count(*) AS items
-   FROM items GROUP BY category ORDER BY category
-   ```
-
-3. Set **Format** to **Table**, **Run query**, then change the visualization (top right) to
-   **Pie chart**. Title it `Items per category`, **Save dashboard**.
-
-**Checkpoint 2:** taps and pings from the phones show on the dashboard within 5 s, by name for taps.
-
----
-
-## 10. The HTTP flood script: `loadtest.sh`
+## The HTTP flood script: `loadtest.sh`
 
 ```bash
 nano loadtest.sh
@@ -1420,154 +1566,5 @@ else
 fi
 echo
 echo "Watch Grafana: 'Requests per second by method' spikes, 'Response time' climbs."
-echo "With the rate limit on (phone/default.conf step 9), 'Rejected (429)' rises instead."
+echo "With the rate limit on (phone/default.conf, Part D4), 'Rejected (429)' rises instead."
 ```
-
-Install Apache Bench once (the script falls back to `curl` without it):
-
-```bash
-sudo apt-get install -y apache2-utils
-```
-
----
-
-# Part C. The demo: normal traffic, the flood, the defence
-
-Keep the dashboard on screen (time range **Last 15 minutes**, refresh **5s**).
-
-## C1. Normal traffic
-
-Phones on `Rivan-Lab-m` tap the phone remote and ping `10.m.1.150` for a minute. Every method,
-including **PING**, has its own line; **Top callers** lists the phone names and the AP's address
-for the pings.
-
-## C2. HTTP flood (protection off)
-
-On the VM:
-
-```bash
-cd ~/inventory-lab
-bash loadtest.sh http://localhost:8080/api/items 3000 60
-```
-
-- **Requests / sec** turns red,
-- **Requests per second by method** spikes on `GET`,
-- **Response time** climbs: the app handles 32 requests at once and the rest wait,
-- **Top callers** shows `loadtest` far above the phones,
-- **Rejected (429)** stays 0: nothing stops the flood yet.
-
-Phones feel the app slow down while it runs.
-
-## C3. Ping flood (protection off)
-
-On the VM (flood ping needs `sudo`):
-
-```bash
-sudo ping -f -c 5000 10.m.1.150
-```
-
-The **PING** line jumps. The phones' pings still get answered, but the dashboard shows how much of
-the traffic is now flood.
-
-> **Talk point:** `ping -f` sends pings as fast as replies come back. A real ICMP flood comes from
-> many machines at once, at a server that never agreed to it. Here it's your own lab VM, so it's a
-> measurement.
-
-## C4. The defences
-
-**HTTP: rate limit in nginx.**
-
-```bash
-nano phone/default.conf          # remove the # in front of:  limit_req zone=perip burst=10 nodelay;
-docker compose restart phone
-bash loadtest.sh http://localhost:8080/api/items 3000 60
-```
-
-**Rejected (429)** climbs and **Response time** stays flat: nginx answers the excess itself with a
-cheap `429`, and the app only gets what passes the limit.
-
-**Pings: limit them in the VM's firewall** (at most 5 a second from each address):
-
-```bash
-sudo iptables -I INPUT -p icmp --icmp-type echo-request -m hashlimit --hashlimit-name ping \
-  --hashlimit-mode srcip --hashlimit-above 5/second --hashlimit-burst 10 -j DROP
-sudo ping -f -c 5000 10.m.1.150     # most pings now get no reply
-```
-
-The **PING** line drops to a trickle: the firewall throws away the flood before the ping logger (or
-anything else) sees it, and `ping` reports heavy packet loss.
-
-> **Ask:** "The flood still arrives. What changed?" The cheap layer in front (nginx, the firewall)
-> turns the excess away, so the expensive parts never see it. Real DDoS protection does the same
-> further out: CDNs, cloud firewalls, load balancers.
-
-> Through the AP all phones share one address, so with the limits on they share one allowance:
-> phones can get 429s or lost pings during the flood. Use it: a blunt limit also blocks real users,
-> which is why real systems limit per user or per API key.
-
-## C5. Reset
-
-```bash
-sudo iptables -D INPUT -p icmp --icmp-type echo-request -m hashlimit --hashlimit-name ping \
-  --hashlimit-mode srcip --hashlimit-above 5/second --hashlimit-burst 10 -j DROP
-nano phone/default.conf          # put the # back in front of limit_req
-docker compose restart phone
-docker compose exec db psql -U lab -d inventory -c "TRUNCATE requests;"   # clear the traffic log
-```
-
-The firewall rule is also gone after a reboot.
-
-**Checkpoint 3:** with the defences off, the floods drive the graphs up; with them on, 429s rise,
-response time stays flat and the PING line drops.
-
-Only ever flood your own lab VM.
-
----
-
-## Daily use
-
-| Task | Command (in `~/inventory-lab`) |
-|---|---|
-| Stop everything, keep the data | `docker compose down` |
-| Start again | `docker compose up -d` (it also starts by itself when the VM boots) |
-| Rebuild after editing `app.py` or the PC UI | `docker compose up -d --build api` |
-| Reload the phone page or `default.conf` | `docker compose restart phone` |
-| Rebuild after editing `pinglog.py` | `docker compose up -d --build pinglog` |
-| Reload Grafana after editing a provisioning file | `docker compose restart grafana` |
-| Open the database shell | `docker compose exec db psql -U lab -d inventory` |
-| Clear the traffic log | `docker compose exec db psql -U lab -d inventory -c "TRUNCATE requests;"` |
-| Delete everything, data included (re-runs `init.sql`) | `docker compose down -v` |
-
-## Checklist
-
-| # | Check | How |
-|---|---|---|
-| 1 | AP WAN reachable | On the VM: `ping -c 2 10.m.1.200` |
-| 2 | VM addresses | `ip -br a`: `ens33 10.m.1.150`, `ens34` NAT |
-| 3 | All five services up | `docker compose ps`: `db` healthy; `api`, `phone`, `pinglog`, `grafana` running |
-| 4 | API logs requests | `curl -s localhost:5000/api/items`; a new row in `requests` |
-| 5 | Ping logger works | `ping -c 5 10.m.1.150`; `PING` rows in `requests` |
-| 6 | Phone on the Wi-Fi reaches the app | `http://10.m.1.150:8080` opens on a phone on `Rivan-Lab-m` |
-| 7 | Grafana follows | taps and pings show within 5 s |
-| 8 | Floods visible | `loadtest.sh` and `ping -f` raise the graphs |
-| 9 | Defences work | nginx limit → 429s rise; firewall limit → PING line drops |
-
-## Troubleshooting
-
-| Problem | Cause | Fix |
-|---|---|---|
-| Phone can't open `http://10.m.1.150:8080` | Phone not on `Rivan-Lab-m`, or it left for mobile data | Join `Rivan-Lab-m`, keep it connected, mobile data off |
-| Phone on the Wi-Fi but still can't reach it | AP's WAN port not in the switch, wrong WAN IP, or AP in AP/bridge mode | A1: Router mode, WAN `10.m.1.200/24` in the switch; from the VM `ping 10.m.1.200` |
-| Phones get odd addresses or drop off the Wi-Fi | An AP's **LAN** port is in the shared switch (DHCP servers fighting) | Only WAN ports go into the switch |
-| `docker compose up` stops at *pull access denied* or *timeout* | No internet on the VM | `ping -c 3 google.com`; Network Adapter 2 must be NAT |
-| *port is already allocated* | Port 3000, 5000, 5432 or 8080 in use | `docker ps`, or change the left port in `docker-compose.yml` |
-| `pinglog` keeps restarting / no PING rows | It can't reach the database, or no NET_RAW | `docker compose logs pinglog`; check `network_mode: host`, `cap_add: NET_RAW` and the `127.0.0.1:5432:5432` line |
-| Pings answered but not on the dashboard | Time range too narrow, or the firewall limit is still on | **Last 15 minutes**; `sudo iptables -L INPUT -n` and remove the rule (C5) |
-| Phone page loads but buttons show *failed* | nginx can't reach the API | `docker compose logs phone`; check `proxy_pass http://api:5000` |
-| `api` keeps restarting | A typo in `app.py` | `docker compose logs api` shows the Python error and line |
-| UI shows nothing, `/api/items` returns 500 | Tables missing: `init.sql` only runs on an empty volume | Fix `db/init.sql`, then `docker compose down -v && docker compose up -d` (deletes data) |
-| Grafana panels say *No data* | Data source can't reach the DB, or time range too narrow | Inventory DB → **Save & test**; **Last 15 minutes**; `docker compose restart grafana` |
-| Dashboard **Lab Inventory** isn't there | JSON error in `inventory.json` | `docker compose logs grafana \| grep -i dashboard` |
-| 429s never appear in C4 | `limit_req` still commented, or phone not restarted | Remove the `#`, then `docker compose restart phone` |
-| `ping -f` says *Operation not permitted* | Flood ping needs root | `sudo ping -f …` |
-| Grafana login fails with `C1sc0123` | The `grafana-data` volume kept an old password | `docker compose exec grafana grafana cli admin reset-admin-password C1sc0123` |
