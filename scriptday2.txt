@@ -1,0 +1,56 @@
+Day2 Script:
+Recall day 1 *pagsetup ng switches and router 
+bakit importante yung pag alam ng physical layer
+*gives understanding on knowing how to design, troubleshoot and optimize virtual system
+sabihin tignan yung binigay na handout 
+tanong kung alam ba kung ano yung startup 
+*mga product or services nila na gusto benta online
+so kapag mag bebenta ka online need mo syempre ng cloud platform na pagdedeployan 
+tulad ng:
+Netlify (product showcase, marketing sites and landing pages)
+Cloudflare (Documentation, blogs)
+Firebase Hosting(
+Vercel
+AWS
+bigay example ng startup
+*search sa web
+Airbnb
+Canva
+Anthropic
+Perplexity
+Hugging Face
+
+Startups use cloud computing because it eliminates the need to buy and maintain expensive physical servers, allowing them to launch faster and scale on demand
+
+kung kay nila edi kaya mo rin, tama?
+
+so gagawa tau ng startup na ilalaunch natin sa cloud
+dahil mahal magrent nagcloud gumawa kami ng sarili namin cloud console na sisimulate ng deployment and pag aarchitect through cloud
+
+ano pinakamabilis na why yumaman
+Tanong sa student
+Gumawa ng illegal
+Human trafficking, Drugs and Weapons
+
+So tuturuan ko kau mag deploy ng illegal website gamit through cloud architecture
+
+
+open VMware
+Open Rivan-Console
+type ip -br a
+check if naka up is ens33
+then ping 10.m.1.50
+then access securecrt
+ls
+cd ~/Rivan-Management-Console
+docker compose up -d
+
+access through web browser
+ip -br a
+then kunin ens33
+10.m.1.50
+
+explain ung sa region
+
+
+

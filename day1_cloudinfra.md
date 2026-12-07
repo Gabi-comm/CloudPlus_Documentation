@@ -27,6 +27,10 @@ Every step ends with a **✅ Check**. Don't go to the next step until the check 
      │  web-sg: SSH 22 + HTTP 80 from anywhere, ICMP from the VPC   │
      │  db-sg : MySQL 3306 only from web-sg                         │
      └──────────────────────────────────────────────────────────────┘
+
+  S3 (regional, outside the VPC)
+     rivan-<yourname>-<m>     private: access keys + website backup (Steps 10, 12.8)
+     forsale-<yourname>-<m>   public:  static website "For Sale!" (Step 10.2)
 ```
 
 **Why 10.100.0.0/16 and not 10.m.0.0/16?** The classroom LAN is `10.m.1.0/24`. A VPC of `10.m.0.0/16`
@@ -43,7 +47,7 @@ would contain the LAN's own addresses, so routes get confusing. Always pick a VP
 | Key pair | `student<m>-key` (.pem) |
 | EC2 | `web-1`: Ubuntu 24.04, t3.micro, public-a |
 | RDS | `student<m>-db`: MySQL, subnet group `student<m>-db-subnets` |
-| S3 | `rivan-<yourname>-<m>` (website backup) |
+| S3 | `rivan-<yourname>-<m>` (private, website backup) · `forsale-<yourname>-<m>` (public static website) |
 | Website (final project) | nginx on `web-1`: `/` public, `/user/` users + admins, `/admin/` admins only |
 
 ---
@@ -271,7 +275,9 @@ SELECT * FROM labdb.items;
 
 ---
 
-## Step 10 · S3 and access keys (RivanShell)
+## Step 10 · S3: access keys, a private bucket, and a static website
+
+### 10.1 Access keys and a private bucket (RivanShell)
 
 1. Account menu (top right) → **Security credentials → Create access key**. Copy the secret now; it is shown once.
 2. **S3 → Create bucket** `rivan-<yourname>-<m>`.
@@ -285,6 +291,94 @@ SELECT * FROM labdb.items;
 
 *Optional:* **VPC → Endpoints → Create endpoint** → service S3 (Gateway) → `student<m>-vpc` → route tables.
 A `pl-…` route appears in the selected route tables.
+
+### 10.2 Host a static website from a bucket ("For Sale!")
+
+A bucket can serve a whole website by itself: no server, no nginx. You'll host a ready-made shop,
+**For Sale!**, from a **second, public** bucket.
+
+```
+ Browser ──► http://10.m.1.50/s3-website/forsale-<yourname>-<m>/ ──► S3 bucket forsale-<yourname>-<m>
+                                                                    index.html, signin.html, …, css/, js/, UI-cloud/
+```
+
+> **Why a second bucket?** This one becomes **public** (anyone can read every object). Your backup
+> bucket `rivan-<yourname>-<m>` must stay **private**: in Step 12.8 it holds your site's pages,
+> including the ones nginx protects with a password.
+
+**1. Get the files.** The site is in this repo's [`s3_website/`](s3_website) folder (the instructor
+shares it). Copy the whole folder to your PC, e.g. `Desktop\s3_website`. It holds:
+
+```
+index.html  signin.html  signup.html  user.html  admin.html  error.html  rivan-logo.png
+css/style.css
+js/auth.js
+UI-cloud/   c1.jpg c2.jpg c3.jpeg p1.jpg … p5.jpg w1.jpg w2.png w3.jpg
+```
+
+**2. Create the bucket.** **S3 → Create bucket** `forsale-<yourname>-<m>` (lowercase). Under
+**Block Public Access settings for this bucket**, **untick** *Block all public access* and tick the
+acknowledgement → **Create bucket**.
+
+**3. Upload the site.** Open the bucket → **Upload**:
+- **Add files** → select the 7 files: `index.html`, `signin.html`, `signup.html`, `user.html`,
+  `admin.html`, `error.html`, `rivan-logo.png`.
+- **Add folder** → `css`. Again **Add folder** → `js`. Again → `UI-cloud`.
+- **Upload**.
+
+✅ **Check:** **Objects** shows the 7 files and 3 folders `css/`, `js/`, `UI-cloud/`. Open `css/`:
+it holds `style.css`. (Folders must be added with **Add folder**, or the files land at the top and
+the pages lose their styles and pictures.)
+
+**4. Turn on website hosting.** **Properties → Static website hosting → Edit** → **Enable**,
+*Host a static website*, Index document `index.html`, Error document `error.html` → **Save changes**.
+The section now shows the **Bucket website endpoint**: `http://10.m.1.50/s3-website/forsale-<yourname>-<m>/`.
+
+Open it now: **403 Access Denied**. Website hosting alone doesn't make the objects public.
+
+**5. Make the objects public: bucket policy.** **Permissions → Bucket policy → Edit**, paste (put
+**your** bucket name in `Resource`) → **Save changes**:
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "PublicReadForWebsite",
+      "Effect": "Allow",
+      "Principal": "*",
+      "Action": "s3:GetObject",
+      "Resource": "arn:aws:s3:::forsale-<yourname>-<m>/*"
+    }
+  ]
+}
+```
+
+| Part | Means |
+|---|---|
+| `"Principal": "*"` | anyone, no account or key needed |
+| `"Action": "s3:GetObject"` | may **read** objects (not list, upload or delete) |
+| `"Resource": "…/*"` | every object in this bucket, and only this bucket |
+
+**6. Open the site:** `http://10.m.1.50/s3-website/forsale-<yourname>-<m>/`. **Keep the `/` at the
+end**: without it the pages look for their files one folder up and load without styles or pictures.
+
+✅ **Check:**
+- The home page opens with the logo and the **For Sale!** title.
+- **Sign in** as `user@rivan.test` / `pass` → **The Shop** (three collections you can slide).
+- **Sign out**, sign in as `admin@rivan.test` / `pass` → **Role Manager**.
+- Open `…/forsale-<yourname>-<m>/nothing.html` → the **Sold out! 404** page (your error document).
+- A classmate opens your URL from their PC: it works for them too.
+
+> **Talk point: this login is not security.** After signing in, the address ends with
+> `#as=…`: the console serves bucket websites in a **sandbox** (no cookies, no browser storage), so
+> the demo keeps who you are in the address. Change it and you're someone else: open
+> `…/forsale-<yourname>-<m>/admin.html#as=%7B%22role%22%3A%22admin%22%7D` and the admin page opens
+> with no password. The accounts are also readable in `js/auth.js`. A static site can only
+> *pretend* to log in; Step 12 does it properly, on a server (nginx checks the password).
+>
+> In real AWS the same bucket would be served at
+> `http://forsale-<yourname>-<m>.s3-website-ap-southeast-1.amazonaws.com`.
 
 ---
 
@@ -555,7 +649,8 @@ Reload: the site is back.
 - [ ] `web-1` running in public-a, SecureCRT login with the `.pem`
 - [ ] `student<m>-db` **Available**, `mysql` works from web-1 and fails from anywhere else
 - [ ] **Website** at `http://10.m.1.50:<port>`: home page public, `/user/` opens for `juan`, `/admin/` only for `boss`
-- [ ] The site backed up in `s3://rivan-<yourname>-<m>/site/`
+- [ ] The site backed up in `s3://rivan-<yourname>-<m>/site/` (bucket stays private)
+- [ ] **For Sale!** at `http://10.m.1.50/s3-website/forsale-<yourname>-<m>/`: home page public, sign-in works, 404 page shows
 
 ## Cleanup (in this order)
 
@@ -566,7 +661,8 @@ Dependencies block deletes, just like AWS. Delete in this order:
 4. Security groups `db-sg` then `web-sg`
 5. Route table `public-rt` (disassociate first) → detach and delete the IGW
 6. Subnets → the VPC
-7. *(Optional)* S3: empty and delete `rivan-<yourname>-<m>`, unless you want to keep your website backup
+7. S3: **empty** then delete `forsale-<yourname>-<m>` (a public bucket shouldn't be left behind)
+8. *(Optional)* S3: empty and delete `rivan-<yourname>-<m>`, unless you want to keep your website backup
 
 ✅ **Check:** **Your VPCs** shows only the default VPC again, and the cost card stops growing.
 
@@ -583,6 +679,12 @@ Dependencies block deletes, just like AWS. Delete in this order:
 | SecureCRT file dialog doesn't show the `.pem` | It only lists `*.pub`. Type the full path of the `.pem` in **File name**. |
 | `aws configure` / `aws s3` says AccessDenied or NoSuchBucket | The access key belongs to a different console account than the bucket. Use the key of the account you are signed in with. |
 | Home page shows **403 Forbidden** | `/var/www/site/index.html` is missing. Restore it from S3 (12.8) or paste it again. |
+| S3 website: **403 Access Denied** | No bucket policy yet (10.2 step 5), or the policy's `Resource` names another bucket. It must be `arn:aws:s3:::<your bucket>/*`. |
+| Saving the bucket policy fails: *blockPublicPolicy* | Block Public Access is still on: **Permissions → Block public access → Edit** → untick *Block all public access* → save, then save the policy again. |
+| S3 website: **404** for everything, or *website hosting is not enabled* | **Properties → Static website hosting** must be **Enabled** with index document `index.html` (exact spelling). |
+| S3 website loads without styles or pictures | The URL lost its trailing `/`, or the folders were uploaded as loose files. Objects must be `css/style.css`, `js/auth.js`, `UI-cloud/…`: delete and upload again with **Add folder**. |
+| S3 website: a picture is missing | Names are case-sensitive: keep `c3.jpeg` and `w2.png` exactly as they are. |
+| S3 website: Sign in just reloads the sign-in page | An old `js/auth.js` without the sandbox fix. Upload `js/auth.js` from this repo's `s3_website/` again. |
 | `mysql` hangs from web-1 | db-sg source must be **web-sg**, and web-1 must use web-sg. |
 | RDS stuck in *Creating* | First DB pulls the MySQL image. Check `docker ps` on the VM (conf.md §9). |
 | Connect page says "simulated" | The VM's EC2 agent isn't running. On the VM: `cd ~/Rivan-Management-Console && docker compose ps`. |
