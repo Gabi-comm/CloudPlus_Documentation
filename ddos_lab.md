@@ -1331,6 +1331,9 @@ server {
 
 Four big buttons: GET, POST, PUT, DELETE. POST adds a random item; PUT and DELETE pick a real item
 first, so they always act on something. Every tap is one API call that shows on the dashboard.
+**BURST ×10** sends 10 GETs at once, so any phone can trip the rate limit in Part D4. The page keeps
+a log of the last 30 responses with their status code (2xx green, 429 orange) and counts sent / OK /
+429 limited. The name is saved on the phone, so it stays the same line in Grafana.
 
 ```bash
 nano phone/html/index.html
@@ -1341,88 +1344,251 @@ nano phone/html/index.html
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b1120">
   <title>Lab Remote</title>
   <style>
-    * { box-sizing: border-box; }
-    body { font-family: system-ui, sans-serif; margin: 0; padding: 1rem; background: #0f172a; color: #e2e8f0; }
-    h1 { font-size: 1.3rem; margin: 0 0 .2rem; }
-    .hint { color: #94a3b8; font-size: .85rem; margin-bottom: 1rem; }
-    input { width: 100%; font: inherit; padding: .7rem; border-radius: .5rem; border: 0; margin-bottom: 1rem; }
-    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: .7rem; }
-    button { font: inherit; font-weight: 700; font-size: 1.05rem; padding: 1.1rem .5rem; border: 0; border-radius: .7rem; color: #fff; }
-    button:active { transform: scale(.97); }
-    .get { background: #2563eb; } .post { background: #16a34a; }
-    .put { background: #d97706; } .delete { background: #dc2626; }
-    #last { font-family: ui-monospace, monospace; font-size: .85rem; color: #cbd5e1; margin-top: 1rem; min-height: 2.4rem; word-break: break-all; }
+    /* No web fonts or CDNs: the phones may be on lab Wi-Fi with no internet. */
+    :root {
+      --bg: #0b1120; --panel: #131c31; --line: #23304d; --text: #e6ecf7; --muted: #8a99b8;
+      --get: #3b82f6; --post: #22c55e; --put: #f59e0b; --delete: #ef4444; --burst: #a855f7;
+      --ok: #22c55e; --warn: #f59e0b; --bad: #ef4444;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body { margin: 0; background: var(--bg); color: var(--text); }
+    body {
+      font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      padding: max(1rem, env(safe-area-inset-top)) 1rem max(1rem, env(safe-area-inset-bottom));
+      max-width: 30rem; margin: 0 auto;
+    }
+
+    header { display: flex; align-items: center; justify-content: space-between; gap: .75rem; margin-bottom: 1rem; }
+    h1 { font-size: 1.25rem; margin: 0; letter-spacing: -.01em; }
+    .sub { color: var(--muted); font-size: .8rem; margin-top: .1rem; }
+    .conn { display: inline-flex; align-items: center; gap: .4rem; font-size: .75rem; color: var(--muted);
+            border: 1px solid var(--line); border-radius: 999px; padding: .3rem .65rem; white-space: nowrap; }
+    .dot { width: .5rem; height: .5rem; border-radius: 50%; background: var(--muted); }
+    .conn.up .dot { background: var(--ok); box-shadow: 0 0 0 3px rgb(34 197 94 / .2); }
+    .conn.down .dot { background: var(--bad); }
+
+    label { display: block; font-size: .8rem; color: var(--muted); margin-bottom: .35rem; }
+    input {
+      width: 100%; font: inherit; color: var(--text); background: var(--panel);
+      border: 1px solid var(--line); border-radius: .75rem; padding: .8rem .9rem; outline: none;
+    }
+    input:focus { border-color: var(--get); }
+    .name-hint { font-size: .75rem; color: var(--muted); margin: .35rem 0 1.1rem; }
+
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: .65rem; }
+    button {
+      position: relative; font: inherit; color: #fff; border: 0; border-radius: 1rem; cursor: pointer;
+      padding: 1rem .75rem; min-height: 5.25rem; text-align: left;
+      display: flex; flex-direction: column; justify-content: space-between;
+      transition: transform .08s ease, filter .15s ease;
+    }
+    button:active { transform: scale(.96); filter: brightness(1.15); }
+    button .verb { font-family: var(--mono); font-weight: 800; font-size: 1.15rem; letter-spacing: .02em; }
+    button .what { font-size: .8rem; opacity: .85; }
+    .get { background: var(--get); } .post { background: var(--post); }
+    .put { background: var(--put); } .delete { background: var(--delete); }
+    .burst { grid-column: 1 / -1; min-height: 3.6rem; flex-direction: row; align-items: center;
+             background: transparent; border: 1.5px dashed var(--burst); color: #e9d5ff; }
+    .burst .verb { font-size: 1rem; }
+    button.busy::after {
+      content: ""; position: absolute; top: .8rem; right: .8rem; width: .9rem; height: .9rem;
+      border: 2px solid rgb(255 255 255 / .35); border-top-color: #fff; border-radius: 50%;
+      animation: spin .6s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: .5rem; margin: 1rem 0; }
+    .stat { background: var(--panel); border: 1px solid var(--line); border-radius: .75rem; padding: .55rem .6rem; }
+    .stat b { display: block; font-family: var(--mono); font-size: 1.1rem; }
+    .stat span { font-size: .7rem; color: var(--muted); }
+    .stat.limited b { color: var(--warn); }
+
+    .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 1rem; overflow: hidden; }
+    .panel h2 { font-size: .75rem; font-weight: 600; color: var(--muted); text-transform: uppercase;
+                letter-spacing: .06em; margin: 0; padding: .7rem .9rem; border-bottom: 1px solid var(--line);
+                display: flex; justify-content: space-between; }
+    .panel h2 button { all: unset; cursor: pointer; color: var(--muted); text-transform: none; letter-spacing: 0; }
+    #log { list-style: none; margin: 0; padding: 0; max-height: 18rem; overflow-y: auto; }
+    #log li { display: grid; grid-template-columns: 4.2rem 1fr auto; gap: .5rem; align-items: center;
+              padding: .55rem .9rem; border-bottom: 1px solid var(--line); font-size: .85rem; }
+    #log li:last-child { border-bottom: 0; }
+    #log .m { font-family: var(--mono); font-weight: 700; font-size: .8rem; }
+    #log .m.GET { color: var(--get); } #log .m.POST { color: var(--post); }
+    #log .m.PUT { color: var(--put); } #log .m.DELETE { color: var(--delete); }
+    #log .detail { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #log .res { font-family: var(--mono); font-size: .8rem; text-align: right; white-space: nowrap; }
+    .code { display: inline-block; min-width: 2.4rem; text-align: center; padding: .05rem .35rem;
+            border-radius: .35rem; font-weight: 700; margin-left: .35rem; }
+    .c2 { background: rgb(34 197 94 / .15); color: var(--ok); }
+    .c4 { background: rgb(245 158 11 / .15); color: var(--warn); }
+    .c5, .cx { background: rgb(239 68 68 / .15); color: var(--bad); }
+    #log li.empty { display: block; color: var(--muted); font-size: .85rem; padding: 1rem .9rem; animation: none; }
+    @keyframes flash { from { background: rgb(255 255 255 / .06); } }
+    #log li:first-child { animation: flash .6s ease-out; }
+
+    @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
   </style>
 </head>
 <body>
-  <h1>Lab Remote</h1>
-  <div class="hint">Your name labels your requests in Grafana.</div>
-  <input id="who" placeholder="Your name (e.g. Juan's phone)">
+  <header>
+    <div>
+      <h1>Lab Remote</h1>
+      <div class="sub">Inventory API · watch it live in Grafana</div>
+    </div>
+    <div class="conn" id="conn"><span class="dot"></span><span id="connText">not tested</span></div>
+  </header>
+
+  <label for="who">Your name</label>
+  <input id="who" placeholder="e.g. Juan's phone" maxlength="20" autocomplete="nickname">
+  <div class="name-hint">Labels your requests in Grafana. Saved on this phone.</div>
 
   <div class="grid">
-    <button class="get"    onclick="call('GET',    '/api/items')">GET list</button>
-    <button class="post"   onclick="addItem()">POST add</button>
-    <button class="put"    onclick="editItem()">PUT update</button>
-    <button class="delete" onclick="deleteItem()">DELETE</button>
+    <button class="get"    data-action="list"><span class="verb">GET</span><span class="what">List items</span></button>
+    <button class="post"   data-action="add"><span class="verb">POST</span><span class="what">Add a random item</span></button>
+    <button class="put"    data-action="edit"><span class="verb">PUT</span><span class="what">Change a quantity</span></button>
+    <button class="delete" data-action="remove"><span class="verb">DELETE</span><span class="what">Remove an item</span></button>
+    <button class="burst"  data-action="burst"><span class="verb">BURST ×10</span><span class="what">&nbsp;· 10 GETs at once, to test the rate limit</span></button>
   </div>
 
-  <div id="last"></div>
+  <div class="stats">
+    <div class="stat"><b id="sTotal">0</b><span>sent</span></div>
+    <div class="stat"><b id="sOk">0</b><span>OK</span></div>
+    <div class="stat limited"><b id="sLimited">0</b><span>429 limited</span></div>
+    <div class="stat"><b id="sMs">–</b><span>last ms</span></div>
+  </div>
+
+  <section class="panel">
+    <h2><span>Responses</span><button id="clear" type="button">Clear</button></h2>
+    <ul id="log"><li class="empty">Tap a button to send a request.</li></ul>
+  </section>
 
   <script>
-    const last = document.getElementById('last');
+    const $ = (id) => document.getElementById(id);
+    const who = $('who');
+    const log = $('log');
+    const stats = { total: 0, ok: 0, limited: 0 };
     const categories = ['network', 'compute', 'storage', 'other'];
     const rand = (list) => list[Math.floor(Math.random() * list.length)];
+    const MAX_ROWS = 30;
 
-    // The name box tags every request so the instructor can see who sent what.
+    // Keep the name between visits, so a phone stays the same line in Grafana.
+    who.value = localStorage.getItem('labRemoteName') || '';
+    who.addEventListener('input', () => localStorage.setItem('labRemoteName', who.value.trim()));
+
+    // The name box tags every request (X-Client-Name) so the instructor can see who sent what.
     function headers() {
-      const name = document.getElementById('who').value.trim();
       const h = { 'Content-Type': 'application/json' };
+      const name = who.value.trim();
       if (name) h['X-Client-Name'] = name;
       return h;
+    }
+
+    function setConn(up) {
+      $('conn').className = 'conn ' + (up ? 'up' : 'down');
+      $('connText').textContent = up ? 'connected' : 'no connection';
+    }
+
+    function render() {
+      $('sTotal').textContent = stats.total;
+      $('sOk').textContent = stats.ok;
+      $('sLimited').textContent = stats.limited;
+    }
+
+    function summarize(method, status, text) {
+      if (status === 429) return 'Too many requests: rate limited';
+      let data;
+      try { data = JSON.parse(text); } catch { return text.slice(0, 80) || '(empty)'; }
+      if (Array.isArray(data)) return `${data.length} item${data.length === 1 ? '' : 's'}`;
+      if (data && data.error) return data.error;
+      if (data && data.name) return `${data.name} · ${data.category ?? ''} · qty ${data.quantity ?? ''}`;
+      return JSON.stringify(data).slice(0, 80);
+    }
+
+    function addRow(method, path, status, ms, detail) {
+      const empty = log.querySelector('.empty');
+      if (empty) empty.remove();
+      const cls = status === 0 ? 'cx' : 'c' + String(status)[0];
+      const li = document.createElement('li');
+      li.innerHTML = `<span class="m ${method}"></span><span class="detail"></span>` +
+                     `<span class="res">${ms} ms<span class="code ${cls}">${status || 'ERR'}</span></span>`;
+      li.querySelector('.m').textContent = method;
+      li.querySelector('.detail').textContent = `${path} · ${detail}`;
+      log.prepend(li);
+      while (log.children.length > MAX_ROWS) log.lastElementChild.remove();
     }
 
     async function call(method, path, body) {
       const opts = { method, headers: headers() };
       if (body !== undefined) opts.body = JSON.stringify(body);
+      const t0 = performance.now();
+      stats.total++;
       try {
         const res = await fetch(path, opts);
         const text = await res.text();
-        last.textContent = `${method} ${path} -> ${res.status}\n${text.slice(0, 200)}`;
+        const ms = Math.round(performance.now() - t0);
+        if (res.ok) stats.ok++;
+        if (res.status === 429) stats.limited++;
+        $('sMs').textContent = ms;
+        setConn(true);
+        addRow(method, path, res.status, ms, summarize(method, res.status, text));
         return { res, text };
       } catch (e) {
-        last.textContent = `${method} ${path} -> failed: ${e}`;
+        setConn(false);
+        addRow(method, path, 0, Math.round(performance.now() - t0), 'failed: ' + e.message);
+      } finally {
+        render();
       }
     }
 
     // Pick a random existing item id, so PUT and DELETE act on something real.
     async function anyId() {
-      const res = await fetch('/api/items');
-      const items = await res.json();
+      const r = await call('GET', '/api/items');
+      if (!r || !r.res.ok) return undefined;
+      const items = JSON.parse(r.text);
       return items.length ? rand(items).id : null;
     }
 
-    function addItem() {
-      call('POST', '/api/items', {
+    const actions = {
+      list: () => call('GET', '/api/items'),
+      add: () => call('POST', '/api/items', {
         name: 'Item ' + Math.floor(Math.random() * 1000),
         category: rand(categories),
         quantity: 1 + Math.floor(Math.random() * 9),
+      }),
+      async edit() {
+        const id = await anyId();
+        if (id === undefined) return;
+        if (id === null) return actions.add();
+        return call('PUT', `/api/items/${id}`, { quantity: Math.floor(Math.random() * 20) });
+      },
+      async remove() {
+        const id = await anyId();
+        if (id === undefined) return;
+        if (id === null) return addRow('DELETE', '/api/items', 0, 0, 'nothing to delete, add one first');
+        return call('DELETE', `/api/items/${id}`);
+      },
+      burst: () => Promise.all(Array.from({ length: 10 }, () => call('GET', '/api/items'))),
+    };
+
+    document.querySelectorAll('[data-action]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        if (navigator.vibrate) navigator.vibrate(15);
+        btn.classList.add('busy');
+        try { await actions[btn.dataset.action](); } finally { btn.classList.remove('busy'); }
       });
-    }
+    });
 
-    async function editItem() {
-      const id = await anyId();
-      if (id === null) return addItem();
-      call('PUT', `/api/items/${id}`, { quantity: Math.floor(Math.random() * 20) });
-    }
-
-    async function deleteItem() {
-      const id = await anyId();
-      if (id === null) { last.textContent = 'Nothing to delete — add one first.'; return; }
-      call('DELETE', `/api/items/${id}`);
-    }
+    $('clear').addEventListener('click', () => {
+      stats.total = stats.ok = stats.limited = 0;
+      $('sMs').textContent = '–';
+      render();
+      log.innerHTML = '<li class="empty">Tap a button to send a request.</li>';
+    });
   </script>
 </body>
 </html>
