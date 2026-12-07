@@ -50,7 +50,9 @@ ip -br a
 then kunin ens33
 10.m.1.50
 
-explain ung sa region
+explain ung sa region (set on singapore (ap-southeast-1)
+then magseset muna tau ng vpc para maset natin public subnet for the web app and private subnet for the db 
+
 
 
 
