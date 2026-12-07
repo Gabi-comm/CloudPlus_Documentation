@@ -53,6 +53,9 @@ then kunin ens33
 explain ung sa region (set on singapore (ap-southeast-1)
 then magseset muna tau ng vpc para maset natin public subnet for the web app and private subnet for the db 
 
+click nyo yung search bar then type or click the VPC
+click your VPCs
+
 
 
 
