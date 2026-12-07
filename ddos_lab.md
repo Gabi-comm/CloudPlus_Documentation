@@ -101,7 +101,7 @@ The two files are in `ddos_lab_files/`: **`autowifi.py`** and **`autoAP-temp.jso
 one folder on the PC, then:
 
 1. **Set your number.** Open `autoAP-temp.json` and change `"monitor": 1` to your PC number. Every
-   `<M>` in the file follows it: the AP address `10.<M>.10.3` and the Wi-Fi `Grafana-<M>`.
+   `<M>` in the file follows it: the AP address `10.<M>.10.3`, the Wi-Fi `Grafana-<M>` and VLAN `<M>`.
 
    ```json
    {
@@ -119,7 +119,8 @@ one folder on the PC, then:
            "key-man": "wpa version 2",
            "wifi-pass": "C1sc0123",
            "encr-mod": "aes-ccm",
-           "radios": ["Dot11Radio0", "Dot11Radio1"]
+           "radios": ["Dot11Radio0", "Dot11Radio1"],
+           "vlan": "<M>"
        }
    }
    ```
@@ -145,6 +146,7 @@ one folder on the PC, then:
    ```
    configure terminal
    dot11 ssid Grafana-1
+    vlan 1
     authentication open
     authentication key-management wpa version 2
     wpa-psk ascii 0 C1sc0123
@@ -152,13 +154,23 @@ one folder on the PC, then:
    exit
    interface Dot11Radio0
     encryption mode ciphers aes-ccm
+    encryption vlan 1 mode ciphers aes-ccm
     ssid Grafana-1
     no shutdown
    exit
+   interface Dot11Radio0.1
+    encapsulation dot1q 1 native
+    bridge-group 1
+   exit
    interface Dot11Radio1
     encryption mode ciphers aes-ccm
+    encryption vlan 1 mode ciphers aes-ccm
     ssid Grafana-1
     no shutdown
+   exit
+   interface Dot11Radio1.1
+    encapsulation dot1q 1 native
+    bridge-group 1
    exit
    end
    ```
@@ -169,16 +181,19 @@ one folder on the PC, then:
    python autowifi.py
    ```
 
-   It logs in over telnet, enters enable mode, sends the commands, prints the AP's replies and the
+   Close any telnet window you have open to the AP first: the AP has only a few telnet lines. It
+   logs in over telnet, enters enable mode, sends the commands, prints the AP's replies and the
    resulting config, and saves both to `show_run_output.txt`.
 
 | Command | Why |
 |---|---|
-| `dot11 ssid Grafana-<M>` … `guest-mode` | The Wi-Fi name, WPA2 with password `C1sc0123`, and broadcast the name |
-| `interface Dot11Radio0` / `Dot11Radio1` | 2.4 GHz and 5 GHz: AES encryption, the SSID, and switch the radio on |
+| `dot11 ssid Grafana-<M>` … `guest-mode` | The Wi-Fi name, mapped to VLAN `<M>`, WPA2 with password `C1sc0123`, and broadcast the name |
+| `interface Dot11Radio0` / `Dot11Radio1` | 2.4 GHz and 5 GHz: AES encryption (also for VLAN `<M>`), the SSID, and switch the radio on |
+| `interface Dot11Radio0.<M>` / `Dot11Radio1.<M>` | VLAN `<M>` on each radio: `native` (untagged), `bridge-group 1` joins it to the AP's wired side |
 
 The script doesn't touch the AP's address (`BVI1`), its wired port or DHCP, so the telnet session
-stays up the whole time.
+stays up the whole time. Because VLAN `<M>` is **native**, Wi-Fi traffic leaves the AP untagged on
+the same wire as its management address.
 
 **Messages in the output (normal):** `%DOT11-5-EXPECTED_RADIO_RESET`, `%DOT11-6-FREQ_SCAN …
 Scanning frequencies`, `%DOT11-6-FREQ_USED … selected`, and the radios going down/up once. The
@@ -204,7 +219,8 @@ address. The Wi-Fi has no internet; that's expected. Tell students to **stay con
 > "nothing on port 8080 yet". A *timeout* means the phone can't reach the VM.
 
 **Undo it** (practice and redo): `reload` on the AP and answer **`no`** to *Save?* brings back the
-saved config. Or, without a reboot, `no dot11 ssid Grafana-<M>` and `shutdown` on both radios.
+saved config. Or, without a reboot, `no dot11 ssid Grafana-<M>`, `no interface Dot11Radio0.<M>`, `no interface
+Dot11Radio1.<M>` and `shutdown` on both radios.
 
 **Forgot the AP's password?** Ask whoever configured it first. Otherwise, with the console open,
 hold the AP's **MODE** button while you unplug and replug its Ethernet (power), keep holding about
@@ -785,8 +801,10 @@ Only ever flood your own lab VM.
 | Phone gets no address, or `169.254.x.x` | The AP hands out no addresses, and nothing on the classroom network answered | DHCP for the AP's network comes from the classroom network: ask the core switch admin |
 | No `Grafana-m` Wi-Fi | Script didn't run, radios still scanning, or the AP rebooted (the config isn't saved) | Wait 30 s; run `python autowifi.py` again; `write memory` once it's right |
 | `autowifi.py`: *TCP connection to device failed* / timeout | The PC can't reach `10.m.10.3` | `ping 10.m.10.3`; AP booted; telnet enabled on the AP; right `"monitor"` number |
-| `autowifi.py`: *Login failed* / authentication error | Wrong `username` / `password` / `secret` in the JSON | Use the AP's telnet login and enable password |
-| `autowifi.py`: `% Invalid input` in the output | A value in the JSON is off (e.g. `key-man`, `encr-mod`) | Compare with `python autowifi.py --dry-run` and A1.2 |
+| `autowifi.py`: *Login failed* / authentication error | Wrong `password` / `secret` in the JSON | `password` = what you type at the telnet `Password:` (if the AP asks only for a password, `username` is ignored); `secret` = what `enable` asks for |
+| `autowifi.py`: *WinError 10053 … connection was aborted*, `session.log` empty | All the AP's telnet lines are busy (your own telnet window, or earlier runs still hanging) | Close every telnet window to the AP; on the AP `show users`, `clear line vty 0` … `4` (or wait ~10 min); run the script again |
+| Need to see what the script and the AP said | | Add `"session_log": "session.log"` to `aironetInfo`, run again, read `session.log` |
+| `autowifi.py`: `% Invalid input` in the output | A value in the JSON is off (e.g. `key-man`, `encr-mod`, `vlan`) | Compare with `python autowifi.py --dry-run` and A1.2 |
 | `ModuleNotFoundError: netmiko` | netmiko not installed | `pip install netmiko` |
 | Console commands fail with `% Invalid input` and the prompt says `Switch#` | The console cable is in the switch, not the AP | Undo (`hostname Switch`, don't save), move the cable to the AP's CONSOLE port |
 | `show cdp neighbors` shows `AIR-CAP…` | Lightweight AP: needs a Wireless LAN Controller | Use an autonomous (`AIR-SAP…`) AP |

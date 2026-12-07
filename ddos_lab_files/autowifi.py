@@ -32,6 +32,7 @@ apConfig = {k: fill(v) for k, v in deviceData['aironetConfig'].items()}
 # (netmiko adds "configure terminal" before and "end" after)
 deviceConfig = [
     f'dot11 ssid {apConfig["ssid"]}',
+    f' vlan {apConfig["vlan"]}',
     f' authentication {apConfig["authentication"]}',
     f' authentication key-management {apConfig["key-man"]}',
     f' wpa-psk ascii 0 {apConfig["wifi-pass"]}',
@@ -42,8 +43,14 @@ for radio in apConfig['radios']:
     deviceConfig += [
         f'interface {radio}',
         f' encryption mode ciphers {apConfig["encr-mod"]}',
+        f' encryption vlan {apConfig["vlan"]} mode ciphers {apConfig["encr-mod"]}',
         f' ssid {apConfig["ssid"]}',
         ' no shutdown',
+        'exit',
+        # the SSID's VLAN on this radio, untagged (native), bridged to the wired port
+        f'interface {radio}.{apConfig["vlan"]}',
+        f' encapsulation dot1q {apConfig["vlan"]} native',
+        ' bridge-group 1',
         'exit',
     ]
 
