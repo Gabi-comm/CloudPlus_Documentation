@@ -455,7 +455,8 @@ cd ~/inventory-lab
 nano docker-compose.yml
 ```
 
-Add this under `services:`, just above the `volumes:` line (two spaces in front of `grafana:`):
+Add the `grafana:` block under `services:`, just above the `volumes:` line (two spaces in front of `grafana:`),
+and add `grafana-data:` under `volumes:` next to `dbdata:`. The end of the file looks like this:
 
 ```yaml
   grafana:
@@ -468,11 +469,10 @@ Add this under `services:`, just above the `volumes:` line (two spaces in front 
       db:
         condition: service_healthy
     restart: unless-stopped
-```
 
-and add one line at the very end, under `volumes:` next to `dbdata:`:
 
-```yaml
+volumes:
+  dbdata:
   grafana-data:
 ```
 
