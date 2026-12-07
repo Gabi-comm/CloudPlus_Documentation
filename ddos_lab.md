@@ -2,7 +2,7 @@
 
 > **A separate lab.** It isn't part of the Rivan Console setup and doesn't run on the Rivan Console
 > VM. Each student uses a second VM, **`DDoS-Lab-m`** at **`10.m.1.150`**, and their own
-> **Access Point** (Cisco Aironet 2700) at **`10.m.1.200`**.
+> **Access Point** (Cisco Aironet 2700, managed at **`10.m.10.3`**), set up by a Python script.
 
 The **mobile app comes prebuilt**: a small inventory API, its database, the phone remote and a
 **ping logger**, packed in one folder that the student copies to their VM and starts. Their Access
@@ -17,10 +17,10 @@ Finally the student floods the app, watches the dashboard react, and turns on th
             Classroom switch (lab LAN, 10.m.1.x)
                │                              │
          PC m (wired)                 Access Point m: Cisco Aironet 2700 (a bridge)
-               │                        BVI1 10.m.1.200 · hands out 10.m.1.100–149
-           VMware                             │ Wi-Fi "Rivan-Lab-m"
+               │  autowifi.py (telnet) ──▶  management 10.m.10.3
+           VMware                             │ Wi-Fi "Grafana-m" (password C1sc0123)
              DDoS-Lab-m VM                    │
-               Bridged 10.m.1.150 ◀───────────┴── phones 10.m.1.100–149: HTTP :8080 (taps), ping
+               Bridged 10.m.1.150 ◀───────────┴── phones: HTTP :8080 (taps), ping
                NAT     internet (installs only)
                Docker: db · api · phone (nginx :8080) · pinglog · grafana :3000
 ```
@@ -33,16 +33,16 @@ Finally the student floods the app, watches the dashboard react, and turns on th
 | Pings `10.m.1.150` | the VM itself; the **ping logger** sees it | one row in `requests` with method **PING** |
 | (Grafana) | reads `requests` and `items` every 5 seconds | the panels move |
 
-> **The AP is a bridge, not a router.** Its Wi-Fi and its cable are one network. Phones get an
-> address from the AP (`10.m.1.100`–`.149`), on the same network as the VM (`10.m.1.150`), and talk
-> to it directly. Each phone keeps its own address, so Grafana's *Top callers* shows every phone
+> **The AP is a bridge, not a router.** Its Wi-Fi and its cable are one network: phones that join
+> `Grafana-m` land on the classroom network the AP is plugged into. The AP hands out **no**
+> addresses; phones get theirs from the classroom network, and must be able to reach the VM at
+> `10.m.1.150`. Each phone keeps its own address, so Grafana's *Top callers* shows every phone
 > separately, pings included. The phone remote also asks each phone for a **name**.
 
-> **One AP per network.** Each AP runs a DHCP server on the wire it's plugged into. If several
-> students' APs sit on the same switch network (same VLAN), a phone can get its address from the
-> wrong AP (say `10.7.1.120` while on `Rivan-Lab-3`) and then can't reach its VM. Before running the
-> lab with every AP on, ask whoever manages the switches to put each student's **PC port and AP
-> port in their own VLAN**. Until then, test one AP at a time.
+> **Before class, test one phone.** Join `Grafana-m`, check *Wi-Fi details* shows an address, and
+> open `http://10.m.1.150:8080`. *Refused* (lab not running yet) or the page = it reaches the VM.
+> *Timed out* or no address = the classroom network doesn't give the Wi-Fi addresses or doesn't route
+> to `10.m.1.x`: ask whoever manages the core switch.
 
 **Time:** about 30 minutes for the AP and the VM, 15 minutes to start the prebuilt app, 45 minutes
 to build Grafana, 20 minutes for the demo.
@@ -62,9 +62,10 @@ to build Grafana, 20 minutes for the demo.
 |---|---|---|
 | Lab VM | `DDoS-Lab-m`, user `rivan`, password `C1sc0123` | `DDoS-Lab-1` |
 | VM address on the lab LAN (Bridged adapter) | `10.m.1.150` | `10.1.1.150` |
-| Access Point | Cisco Aironet 2700 (autonomous), `BVI1` `10.m.1.200` | `10.1.1.200` |
-| Access Point Wi-Fi | `Rivan-Lab-m`, WPA2 password `RivanLab123` (or your own, 8+ characters) | `Rivan-Lab-1` |
-| Phone addresses (from the AP) | `10.m.1.100` to `10.m.1.149` | `10.1.1.100`–`.149` |
+| Access Point | Cisco Aironet 2700 (autonomous), management `10.m.10.3` (telnet) | `10.1.10.3` |
+| Access Point Wi-Fi | `Grafana-m`, WPA2 password `C1sc0123` | `Grafana-1` |
+| AP setup | `ddos_lab_files/autowifi.py` + `autoAP-temp.json` (`"monitor": m`) | `"monitor": 1` |
+| Phone addresses | from the classroom network (the AP hands out none) | |
 | Phone remote (from phones) | `http://10.m.1.150:8080` | `http://10.1.1.150:8080` |
 | Grafana (from phones), after Part C | `http://10.m.1.150:3000`, `admin` / `admin` at first sign-in, then set `C1sc0123` | |
 | From the student's own PC | the VM's **NAT address** (NAT adapter): `http://<nat-ip>:3000`, `:5000`, `:8080` | |
@@ -81,136 +82,135 @@ use the VM's NAT address. Phones use `10.m.1.150`.
 ## A1. Set up the Access Point (once per student)
 
 The classroom APs are **Cisco Aironet 2700** in **autonomous** (stand-alone) mode. It isn't a home
-router: there is no WAN port, no *Router mode* and no admin page on a sticker. It's a **bridge**:
-whatever joins its Wi-Fi lands on the network its cable is plugged into. You set it up over the
-**console cable**, like a switch.
+router: no WAN port, no *Router mode*. It's a **bridge**: whatever joins its Wi-Fi lands on the
+network its cable is plugged into. Each AP already has a management address, **`10.m.10.3`**, so
+you set it up from the PC with a Python script over the network: no console cable needed.
 
-### A1.1 Cable it and find it
+### A1.1 Cable it
 
-1. Plug the AP's Ethernet port (**GigabitEthernet0**, PoE) into the classroom switch, on the
-   **same switch as PC m**. The PoE switch powers it; wait about 2 minutes for it to boot.
-2. Optional, from the switch's console: `show cdp neighbors` lists it, e.g.
+Plug the AP's Ethernet port (**GigabitEthernet0**, PoE) into its classroom switch port. The PoE
+switch powers it; wait about 2 minutes for it to boot.
+
+Optional, from the switch's console: `show cdp neighbors` lists it (`ap … AIR-SAP27 … Gig 0`).
+`AIR-SAP…` means **autonomous** (good). `AIR-CAP…` means *lightweight*: it needs a Cisco Wireless
+LAN Controller and can't be used on its own.
+
+### A1.2 Run the script
+
+The two files are in `ddos_lab_files/`: **`autowifi.py`** and **`autoAP-temp.json`**. Copy both into
+one folder on the PC, then:
+
+1. **Set your number.** Open `autoAP-temp.json` and change `"monitor": 1` to your PC number. Every
+   `<M>` in the file follows it: the AP address `10.<M>.10.3` and the Wi-Fi `Grafana-<M>`.
+
+   ```json
+   {
+       "monitor": 1,
+       "aironetInfo": {
+           "device_type": "cisco_ios_telnet",
+           "host": "10.<M>.10.3",
+           "username": "admin",
+           "password": "pass",
+           "secret": "pass"
+       },
+       "aironetConfig": {
+           "ssid": "Grafana-<M>",
+           "authentication": "open",
+           "key-man": "wpa version 2",
+           "wifi-pass": "C1sc0123",
+           "encr-mod": "aes-ccm",
+           "radios": ["Dot11Radio0", "Dot11Radio1"]
+       }
+   }
+   ```
+
+   `username`, `password` and `secret` are the AP's telnet login and enable password: use the ones
+   your AP was set up with.
+
+2. **Check the AP answers** (PowerShell, in that folder):
+
+   ```powershell
+   ping 10.<M>.10.3
+   pip install netmiko          # once
+   ```
+
+3. **See the commands first**, without connecting:
+
+   ```powershell
+   python autowifi.py --dry-run
+   ```
+
+   For PC 1 it prints:
 
    ```
-   Device ID   Local Intrfce   Holdtme   Capability   Platform    Port ID
-   ap          Fas 0/3         148       T B I        AIR-SAP27   Gig 0
+   configure terminal
+   dot11 ssid Grafana-1
+    authentication open
+    authentication key-management wpa version 2
+    wpa-psk ascii 0 C1sc0123
+    guest-mode
+   exit
+   interface Dot11Radio0
+    encryption mode ciphers aes-ccm
+    ssid Grafana-1
+    no shutdown
+   exit
+   interface Dot11Radio1
+    encryption mode ciphers aes-ccm
+    ssid Grafana-1
+    no shutdown
+   exit
+   end
    ```
 
-   `AIR-SAP…` means **autonomous** (good). `AIR-CAP…` means *lightweight*: it only works with a
-   Cisco Wireless LAN Controller and can't be used on its own until the autonomous image is loaded.
+4. **Push it:**
 
-### A1.2 Console into the AP (not the switch)
+   ```powershell
+   python autowifi.py
+   ```
 
-1. Move the blue console cable to the AP's own **CONSOLE** port (RJ-45, next to the Ethernet port).
-2. SecureCRT → **Serial**, the USB-serial COM port (Device Manager → Ports), **9600**, 8-N-1, no flow
-   control. Press **Enter**.
-3. Log in. A factory-default AP uses `Cisco` / enable `Cisco`; otherwise ask whoever set it up.
-4. **Check the prompt:** it must say **`ap>`** or **`ap#`**. If it says `Switch#`, the cable is in the
-   switch: stop, and undo anything you typed (`hostname Switch` if you renamed it, no `write memory`).
+   It logs in over telnet, enters enable mode, sends the commands, prints the AP's replies and the
+   resulting config, and saves both to `show_run_output.txt`.
 
-### A1.3 Look before you change anything
-
-```
-enable
-show ip interface brief
-show running-config | section dot11 ssid
-show running-config | section interface Dot11Radio
-show running-config | include ip dhcp|default-gateway
-```
-
-A fresh classroom AP typically shows a management address on `BVI1` (e.g. `10.12.10.3`), both
-`Dot11Radio` interfaces **administratively down**, and no SSID or DHCP lines. That's what the next
-step fills in.
-
-### A1.4 Configure it
-
-Paste at the `ap#` prompt. Change `1` to your PC number everywhere (`10.1.1.x`, `Rivan-Lab-1`) and,
-if you like, the Wi-Fi password:
-
-```
-configure terminal
-interface BVI1
- ip address 10.1.1.200 255.255.255.0
-exit
-ip dhcp excluded-address 10.1.1.1 10.1.1.99
-ip dhcp excluded-address 10.1.1.150 10.1.1.254
-ip dhcp pool PHONES
- network 10.1.1.0 255.255.255.0
- default-router 10.1.1.200
- dns-server 8.8.8.8
-exit
-dot11 ssid Rivan-Lab-1
- authentication open
- authentication key-management wpa version 2
- wpa-psk ascii 0 RivanLab123
- guest-mode
-exit
-interface Dot11Radio0
- encryption mode ciphers aes-ccm
- ssid Rivan-Lab-1
- no shutdown
-exit
-interface Dot11Radio1
- encryption mode ciphers aes-ccm
- ssid Rivan-Lab-1
- no shutdown
-end
-```
-
-| Line | Why |
+| Command | Why |
 |---|---|
-| `ip address 10.m.1.200` on `BVI1` | The AP's own address. It **replaces** the old management address while this config is running. The AP's DHCP server only serves the subnet of its own interface, so it must be on `10.m.1.x` |
-| `excluded-address` ×2 + `pool PHONES` | Phones get `10.m.1.100`–`.149`; the VM (`.150`) and the AP (`.200`) are never handed out |
-| `dot11 ssid` … `guest-mode` | The Wi-Fi name, WPA2 password, and broadcast the name |
-| `Dot11Radio0` / `Dot11Radio1` | 2.4 GHz and 5 GHz: AES encryption, the SSID, and switch the radio on |
+| `dot11 ssid Grafana-<M>` … `guest-mode` | The Wi-Fi name, WPA2 with password `C1sc0123`, and broadcast the name |
+| `interface Dot11Radio0` / `Dot11Radio1` | 2.4 GHz and 5 GHz: AES encryption, the SSID, and switch the radio on |
 
-**Messages you'll see (normal):** `%DOT11-5-EXPECTED_RADIO_RESET`, `%DOT11-6-FREQ_SCAN … Scanning
-frequencies for 27 seconds`, `%DOT11-6-FREQ_USED … frequency 5745 selected`, and the radios going
-down/up once. Wait about 30 seconds for the 2.4 GHz scan to finish.
+The script doesn't touch the AP's address (`BVI1`), its wired port or DHCP, so the telnet session
+stays up the whole time.
 
-**Saving:** the block above has **no `write memory`**, so it lives in running memory only. A
-reboot or a power cut brings back the AP's saved config (the old address, radios off). That keeps
-the classroom AP's saved config untouched; paste the block again before each session. To keep it
-permanently, run `write memory` at the end.
+**Messages in the output (normal):** `%DOT11-5-EXPECTED_RADIO_RESET`, `%DOT11-6-FREQ_SCAN …
+Scanning frequencies`, `%DOT11-6-FREQ_USED … selected`, and the radios going down/up once. The
+2.4 GHz radio scans about 30 seconds before the Wi-Fi appears there.
 
-**Or script it with Python.** `ddos_lab_files/rivan_ap.py` does A1.3 and A1.4 over the console cable
-(close SecureCRT first; it needs the COM port):
+**Saving:** the script doesn't `write memory`, so the Wi-Fi lives in running memory only. After an
+AP reboot or power cut it's gone: run `python autowifi.py` again. To keep it, telnet in
+(`telnet 10.<M>.10.3`), `enable`, `write memory`.
 
-```powershell
-pip install pyserial
-python rivan_ap.py --port COM3 --m 1            # look only, saves ap-1-before.txt
-python rivan_ap.py --port COM3 --m 1 --apply    # configure, running memory only
-python rivan_ap.py --port COM3 --m 1 --apply --save   # ... and write memory
-```
+**No network to the AP?** The same commands work pasted by hand over the console cable: AP
+**CONSOLE** port, SecureCRT serial 9600 8-N-1, `enable`, then the dry-run output. The prompt must say
+`ap#`; if it says `Switch#`, the cable is in the switch.
 
-It asks for the AP and Wi-Fi passwords as it goes (never stored) and refuses to run if the prompt
-isn't an Aironet AP.
+### A1.3 Check it
 
-### A1.5 Check it
-
-On the AP:
-
-```
-show ip interface brief        # BVI1 10.m.1.200 up/up, both Dot11Radio up/up
-show dot11 associations        # phones joined to the Wi-Fi
-show ip dhcp binding           # the 10.m.1.1xx addresses they got
-```
-
-From the VM (after A2): `ping -c 3 10.m.1.200`.
-
-On a phone: join **`Rivan-Lab-m`**, and check *Wi-Fi details* shows a `10.m.1.1xx` address. The AP
-has no internet; that's expected. Tell students to **stay connected** (Android: *Keep Wi-Fi
-connection*) and switch **mobile data off** during the lab.
+`show_run_output.txt` shows the `dot11 ssid Grafana-<M>` block and both radios without `shutdown`.
+On a phone, **`Grafana-<M>`** appears; join it with `C1sc0123` and check *Wi-Fi details* shows an
+address. The Wi-Fi has no internet; that's expected. Tell students to **stay connected** (Android:
+*Keep Wi-Fi connection*) and switch **mobile data off** during the lab.
 
 > **Before the lab is built,** opening `http://10.m.1.150:8080` on the phone gives
 > **`ERR_CONNECTION_REFUSED`**. That's a good sign: the phone reached the VM and the VM said
-> "nothing on port 8080 yet". A *timeout* would mean the phone can't reach the VM at all.
+> "nothing on port 8080 yet". A *timeout* means the phone can't reach the VM.
+
+**Undo it** (practice and redo): `reload` on the AP and answer **`no`** to *Save?* brings back the
+saved config. Or, without a reboot, `no dot11 ssid Grafana-<M>` and `shutdown` on both radios.
 
 **Forgot the AP's password?** Ask whoever configured it first. Otherwise, with the console open,
 hold the AP's **MODE** button while you unplug and replug its Ethernet (power), keep holding about
 20 seconds, then release. Depending on the AP, it either stops at an `ap:` boot prompt (there,
 `flash_init`, `rename flash:config.txt flash:config.old`, `boot` lets you log in with `Cisco`
-and rename it back) or comes up with factory defaults.
+and rename it back) or comes up with factory defaults (which also removes `10.m.10.3`).
 
 ## A2. Set up the VM `DDoS-Lab-m`
 
@@ -251,7 +251,7 @@ Console VM already needs this, so it's usually done.
 ```bash
 ip -br a              # Bridged adapter 10.m.1.150/24, NAT adapter a NAT address (write it down: <nat-ip>)
 ping -c 2 8.8.8.8     # internet, through the NAT adapter
-ping -c 2 10.m.1.200  # your Access Point, through the switch (after A1)
+ping -c 2 10.m.10.3   # your Access Point (through the classroom gateway 10.m.1.4)
 ```
 
 **Install Docker:**
@@ -270,7 +270,7 @@ From here on you can work from SecureCRT on the PC: `ssh rivan@<nat-ip>`.
 | `ens33` has no `10.m.1.150` | The IP was typed on the wrong adapter: `sudo nano /etc/netplan/50-cloud-init.yaml`, put `10.m.1.150/24` under the adapter that isn't DHCP, `sudo netplan apply` |
 | `ens33` is DOWN | VM → Settings → Network Adapter: **Connected**, *Replicate…* unticked; VMnet0 bridged to the wired adapter; PC cable in the switch |
 | `8.8.8.8` fails | Network Adapter 2 must be **NAT** and connected; the PC must have internet |
-| `10.m.1.200` fails, *Destination Host Unreachable* | Nothing answers on that address: the AP isn't configured yet (A1.4, `BVI1` must show `10.m.1.200`), its cable isn't in the same switch as the PC, or it's still booting |
+| `10.m.10.3` fails | The AP is still booting, its cable isn't in, or the classroom network doesn't route `10.m.1.x` ↔ `10.m.10.x`. Not needed for the lab itself: what matters is that phones reach `10.m.1.150` |
 
 > Before you zip or copy this VM, untick **VM → Settings → CD/DVD → Connected** and **Connect at
 > power on**, so the copy doesn't look for the ISO on another PC.
@@ -405,7 +405,7 @@ docker compose exec db psql -U lab -d inventory -c "SELECT method, client_ip, co
 
 ## B4. Bring in the phones
 
-1. Phones join the Wi-Fi **`Rivan-Lab-m`** (stay connected when it says *No internet*; mobile data
+1. Phones join the Wi-Fi **`Grafana-m`** (stay connected when it says *No internet*; mobile data
    off).
 2. Open **`http://10.m.1.150:8080`**, type a name, and tap GET / POST / PUT / DELETE.
 3. **Ping** the VM from a phone: any free ping app works (search *ping* in the app store), target
@@ -607,7 +607,7 @@ ORDER BY requests DESC
 LIMIT 15
 ```
 
-Phones show by the name they typed; pings by the phone's address (`10.m.1.1xx`).
+Phones show by the name they typed; pings by the phone's address.
 
 **9. All items** (Table, Format *Table*)
 
@@ -658,9 +658,9 @@ Keep the dashboard on screen (time range **Last 15 minutes**, refresh **5s**).
 
 ## D1. Normal traffic
 
-Phones on `Rivan-Lab-m` tap the phone remote and ping `10.m.1.150` for a minute. Every method,
+Phones on `Grafana-m` tap the phone remote and ping `10.m.1.150` for a minute. Every method,
 including **PING**, has its own line; **Top callers** lists the phone names, and each phone's own
-address (`10.m.1.1xx`) for its pings.
+address for its pings.
 
 ## D2. HTTP flood (protection off)
 
@@ -764,13 +764,13 @@ Only ever flood your own lab VM.
 
 | # | Check | How |
 |---|---|---|
-| 1 | AP up | On the AP: `show ip interface brief` → `BVI1 10.m.1.200`, radios up; on the VM: `ping -c 2 10.m.1.200` |
+| 1 | AP Wi-Fi up | `python autowifi.py` ran without errors; `Grafana-m` shows on a phone |
 | 2 | VM addresses | `ip -br a`: Bridged adapter `10.m.1.150`, NAT adapter an address |
 | 3 | Prebuilt app up | `docker compose ps`: `db` healthy; `api`, `phone`, `pinglog` running |
 | 3b | Grafana up (Part C) | `grafana` running; **Inventory DB → Save & test** OK |
 | 4 | API logs requests | `curl -s localhost:5000/api/items`; a new row in `requests` |
 | 5 | Ping logger works | `ping -c 5 10.m.1.150`; `PING` rows in `requests` |
-| 6 | Phone on the Wi-Fi reaches the app | Phone has `10.m.1.1xx`; `http://10.m.1.150:8080` opens on `Rivan-Lab-m` |
+| 6 | Phone on the Wi-Fi reaches the app | Phone on `Grafana-m` has an address; `http://10.m.1.150:8080` opens |
 | 7 | Grafana follows | taps and pings show within 5 s |
 | 8 | Floods visible | `loadtest.sh` and `ping -f` raise the graphs |
 | 9 | Defences work | nginx limit → 429s rise; firewall limit → PING line drops |
@@ -779,15 +779,17 @@ Only ever flood your own lab VM.
 
 | Problem | Cause | Fix |
 |---|---|---|
-| Phone can't open `http://10.m.1.150:8080` | Phone not on `Rivan-Lab-m`, or it left for mobile data | Join `Rivan-Lab-m`, keep it connected, mobile data off |
+| Phone can't open `http://10.m.1.150:8080` | Phone not on `Grafana-m`, or it left for mobile data | Join `Grafana-m`, keep it connected, mobile data off |
 | Phone: **`ERR_CONNECTION_REFUSED`** | The phone reached the VM, but the lab isn't running | On the VM: `cd ~/inventory-lab && docker compose up -d`; if the folder doesn't exist, build it (Part B) |
-| Phone: page **times out** | The phone can't reach the VM | Phone's Wi-Fi details must show `10.m.1.1xx`; AP `BVI1` must be `10.m.1.200`; AP and PC on the same switch; from the AP `ping 10.m.1.150` |
-| Phone gets no address, or `169.254.x.x` | The AP's DHCP isn't running | AP: `show running-config \| section dhcp`; re-paste A1.4 (it's lost after an AP reboot unless saved) |
-| Phone gets another PC's address (e.g. `10.7.1.x` on `Rivan-Lab-3`) | Several APs on one switch network: their DHCP servers answer each other's phones | Each student's PC and AP ports in their own VLAN, or one AP on at a time |
-| No `Rivan-Lab-m` Wi-Fi | Radios still off, or the AP rebooted and lost the unsaved config | AP: `show ip interface brief` (Dot11Radio up/up); re-paste A1.4, or `write memory` once it's right |
-| AP commands fail with `% Invalid input` and the prompt says `Switch#` | The console cable is in the switch, not the AP | Undo (`hostname Switch`, don't save), move the cable to the AP's CONSOLE port |
-| `show cdp neighbors` shows `AIR-CAP…` | Lightweight AP: needs a Wireless LAN Controller | Use an autonomous (`AIR-SAP…`) AP, or have the autonomous image loaded |
-| VM `ping 10.m.1.200`: *Destination Host Unreachable* | Nothing answers that address | AP not configured yet (A1.4), not on the same switch, or still booting |
+| Phone: page **times out** | The phone can't reach the VM | Phone's *Wi-Fi details* must show an address; the classroom network must route it to `10.m.1.x` (ask the core switch admin); VM firewall: `sudo ufw status` |
+| Phone gets no address, or `169.254.x.x` | The AP hands out no addresses, and nothing on the classroom network answered | DHCP for the AP's network comes from the classroom network: ask the core switch admin |
+| No `Grafana-m` Wi-Fi | Script didn't run, radios still scanning, or the AP rebooted (the config isn't saved) | Wait 30 s; run `python autowifi.py` again; `write memory` once it's right |
+| `autowifi.py`: *TCP connection to device failed* / timeout | The PC can't reach `10.m.10.3` | `ping 10.m.10.3`; AP booted; telnet enabled on the AP; right `"monitor"` number |
+| `autowifi.py`: *Login failed* / authentication error | Wrong `username` / `password` / `secret` in the JSON | Use the AP's telnet login and enable password |
+| `autowifi.py`: `% Invalid input` in the output | A value in the JSON is off (e.g. `key-man`, `encr-mod`) | Compare with `python autowifi.py --dry-run` and A1.2 |
+| `ModuleNotFoundError: netmiko` | netmiko not installed | `pip install netmiko` |
+| Console commands fail with `% Invalid input` and the prompt says `Switch#` | The console cable is in the switch, not the AP | Undo (`hostname Switch`, don't save), move the cable to the AP's CONSOLE port |
+| `show cdp neighbors` shows `AIR-CAP…` | Lightweight AP: needs a Wireless LAN Controller | Use an autonomous (`AIR-SAP…`) AP |
 | `docker compose up` stops at *pull access denied* or *timeout* | No internet on the VM | `ping -c 3 google.com`; Network Adapter 2 must be NAT |
 | *port is already allocated* | Port 3000, 5000, 5432 or 8080 in use | `docker ps`, or change the left port in `docker-compose.yml` |
 | `pinglog` keeps restarting / no PING rows | It can't reach the database, or no NET_RAW | `docker compose logs pinglog`; check `network_mode: host`, `cap_add: NET_RAW` and the `127.0.0.1:5432:5432` line |
